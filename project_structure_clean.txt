@@ -1,0 +1,439 @@
+﻿Hybrid_GraphRAG
+|-- artifacts
+|   |-- cache
+|   |   \-- llm
+|   |       |-- 0a5f59cfe5d9f17b5dcd64d2516e28d06ceeb0cbe95f094f9be7f293f00fd91d.json
+|   |       |-- 14b1c3c322528517476b3202c41c0d35f22e4f1495cd2bb1edcaa8c8e23dbe4b.json
+|   |       |-- 18e8d2669e9c4a06739cc90ed108126eadfa0a66ce8e732efd7182c650061e4d.json
+|   |       |-- 1bb12c6b61be28baaa1186f24b41cf47e3a7e5321b32f9ff8b8f41e22a581e85.json
+|   |       |-- 1f6efa44d6ded6edd4773a9d72bf18a71ce2c927bf5a71c69a3315d78313160e.json
+|   |       |-- 2582c46f1a31fb3d0d362843da32bb9de3cc774ed63cd28172a57011ba1bdf6a.json
+|   |       |-- 2a85ae55e7a8255b7258e523813aad7b37ee3fa6c4e82d8d091e72c22d10988c.json
+|   |       |-- 2d3d5639d8d78c87470b4c1c9e2635c361a91486769ec9dd5501520674f00fb2.json
+|   |       |-- 3c845182b20e4f7ffaae330be0cd464519c4d509ad6159907a1c81a3d88a49f1.json
+|   |       |-- 3f76ea65f15387dbd8ebffabe629223b73e827c067a45865250ac28adb2f59f4.json
+|   |       |-- 4226272131e335b7e890c08f85836a1a8f7787e59d5b544e467ecf90d14d6c7b.json
+|   |       |-- 4562062deeb3538f7785db693445a9be4dbd57830bfefc1e24e9175afced0cd3.json
+|   |       |-- 48517825cada409eeac47ed5c7cd0946230599fb8eefdc2a9db163011b2848bf.json
+|   |       |-- 492614a9397b4f7476e7c01e6b397f5501fe347c6568742a39b5ec7f9a433d7a.json
+|   |       |-- 4a995747baf8f5d62c408bdf4e14d9278f3337401f80972c5eb1510d62a95793.json
+|   |       |-- 4df38afb57619e19d0f610c80fd4aff881fdb5d36a1c54fa94e15e14f396df54.json
+|   |       |-- 5d9f0e4d89da4e4306307575fc73bd263c1cb15fdab9330f9d66116f386291b8.json
+|   |       |-- 5f99646646b2979a091cadcf742e3a54aa673410fb53fa7862f6bf22f0996752.json
+|   |       |-- 666e545ec79b1a2b7b3cc429f2f4c738043c448541757563c72edd4b2546588f.json
+|   |       |-- 68d9027637549d6db5f8b2d1ad806d633fd0bbcce1fb79d1c54de5df8168495a.json
+|   |       |-- 74a58b9104b08abdc496cad5e92fc3bf528797ed1c5fee7fa938d951077033c1.json
+|   |       |-- 77d7ac973a85200086789f103050b88e7da42de602fad24b4b1b1c498e6956da.json
+|   |       |-- 7e48929abce227083eeb6b66ce149a2494593a85a2804cf040972b87402a54f8.json
+|   |       |-- 7f4b9db17124148a640381db99a59c5828a26f27b27623a94837ca8833ae3b36.json
+|   |       |-- 80d9f3c233aad6b008fd77a0a17e21ed2e506ed8a75a753e9e1cb9dadc7b4251.json
+|   |       |-- 891e70a14e6ae03803476554ed64584029ed08f11e1e623aa2498eb97e811631.json
+|   |       |-- 9114b329270038019b62aa8eb953d8cc3128dcbf7f0556a037857bb035aa9fba.json
+|   |       |-- 91b47d63f7dfac0a9904424251ba3c380cb81f1aadf218c4d730291c4aa4c412.json
+|   |       |-- 98186d47c2ea7adae343cb4693046e3759750b4a21273d381f823578d0a19df8.json
+|   |       |-- 9bf7f607a14edad3c968206aa68ebe269db703d31ef2bfa8c8d7d2a0646d298a.json
+|   |       |-- 9ff8e46f94a35da933e81a6854b8fd353b211cd24942a07ea48cb21aac663fd1.json
+|   |       |-- a3be42261280178c7342bcbd8f0bf05f765bfbca224ad7da1f046a4923c5e662.json
+|   |       |-- a55ee1e58f37be7cda738c882ac4f64e177cd6f1fc6191a28ef375a1404fed1e.json
+|   |       |-- a5bbdc334f9772417eabbdd88069bb3ee99c79b32738653bfd5035ed783b2b49.json
+|   |       |-- a94f190b09d091ebcfd46c067eb584d61be95fa3ac88139952032bb181ffb692.json
+|   |       |-- aca6c8948eaab9857e61b10ad3bd5f9c235a7f7bae1daf019886147ade56c6c0.json
+|   |       |-- af3b8ae94c5690b55d07737ddf1e6139924118c972746c23b7e54c0a00e409a5.json
+|   |       |-- b1c8c272a9c528ec32c9b1e4a7d39b34f2f985a8ba7bed8c044e4fed657e8386.json
+|   |       |-- b1d80659eec3a291d837b788cfb65cfc79e7daacc79218e107e4a688a25cc5af.json
+|   |       |-- b44be79e0a131c78983fab675c985bbbe6e5d256705b6dfd28f4e86a79f3b43c.json
+|   |       |-- b6519b18692bafe0160625ae00e542c88c22ffb0ace5db1e2886bd06cf813fbd.json
+|   |       |-- ba182e31e6908084c4d04c76c34b42fbbcbd9abd6ef5dd266e4093424d03f586.json
+|   |       |-- bdabafa0b9705fd6aa115dd9446822eef97bb4cc37e9d4cd6ec7285df5520249.json
+|   |       |-- c353f0838f801f1b2d73fe77f04ecb774cf65a9f116b4e928d68b7c8441117f3.json
+|   |       |-- c424be5dbb38e0d2a95f06ff9cfa98cf40c392fe4ae5cd3dc2319dbcc4311382.json
+|   |       |-- c9e1361384ff619bda7f6792c556adbaf9535bf54843c4286d48a84ecae9d5f7.json
+|   |       |-- cfc88aec4f5466bacf941a70b8302ff76800e69cb9344303f7c40aff66abd9e0.json
+|   |       |-- dbcb78eb91486d5852160d5c651fb7f2d74d3bb8105507adc863f5219bd6277d.json
+|   |       |-- e0bdeb7865db44d43b5d05c7cbed4c388751a2d3ff0e66ad4a4befdf54444239.json
+|   |       |-- e168b8f08185fd9266dec7333e611e2673009ca71bc44e8fa38e03ae6cb1e13f.json
+|   |       |-- ecdc266360a6786091caa10ae07253d30f3ccd2c26641054de78f89cd75abffd.json
+|   |       |-- edb6d3f0399ebe6792845519c024257a29653f75215a1d2e5f18264a4acb59a2.json
+|   |       \-- f6ddc58475908e65010f5277994db6306fdc79bc79c2147ca16996e927eb7ec8.json
+|   |-- medical
+|   |   |-- chunks.json
+|   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |-- meta.json
+|   |   \-- vector.faiss
+|   |-- novel
+|   |   |-- Novel-10146
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-10321
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-10356
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-10762
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-2544
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-25646
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-26183
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-29973
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-30752
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-40700
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-4128
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-41603
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-44557
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-47558
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-47676
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-51410
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-54537
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-58553
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   |-- Novel-5956
+|   |   |   |-- chunks.json
+|   |   |   |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |   |   |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |   |   |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |   |   |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |   |   |-- meta.json
+|   |   |   \-- vector.faiss
+|   |   \-- Novel-8559
+|   |       |-- chunks.json
+|   |       |-- g1_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |       |-- g1_units_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |       |-- g2_communities_qwen-qwen3-4b-instruct-2507-full.json
+|   |       |-- g2_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |       |-- g3_embeddings_qwen-qwen3-4b-instruct-2507-full.npy
+|   |       |-- g3_graph_qwen-qwen3-4b-instruct-2507-full.gml
+|   |       |-- g3_nodes_qwen-qwen3-4b-instruct-2507-full.json
+|   |       |-- g3_summaries_qwen-qwen3-4b-instruct-2507-full.jsonl
+|   |       |-- meta.json
+|   |       \-- vector.faiss
+|   |-- runs
+|   |   |-- baseline_vector_medical.jsonl
+|   |   |-- baseline_vector_medical_eval.jsonl
+|   |   |-- baseline_vector_medical_summary.json
+|   |   |-- baseline_vector_novel.jsonl
+|   |   |-- baseline_vector_novel_eval.jsonl
+|   |   \-- baseline_vector_novel_summary.json
+|   \-- .gitkeep
+|-- data_statistic
+|   |-- __init__.py
+|   |-- DAT_QUS.md
+|   |-- dataset_stat.py
+|   |-- dataset_stats.json
+|   |-- g1_degree.png
+|   |-- g1_stat.py
+|   |-- g1_stats.json
+|   |-- g1_stats.md
+|   |-- g2_stat.py
+|   |-- g2_stats.json
+|   |-- g2_stats.md
+|   |-- g3_check.py
+|   |-- g3_stats.md
+|   |-- question_stat.py
+|   \-- question_stats.json
+|-- experiments
+|   |-- __init__.py
+|   |-- metrics_gemini.py
+|   |-- run_baseline.py
+|   |-- run_evaluation.py
+|   |-- run_hybrid_graphrag.py
+|   \-- vector_recall.py
+|-- GraphRAG-Bench
+|   |-- Datasets
+|   |   |-- Corpus
+|   |   |   |-- medical.json
+|   |   |   \-- novel.json
+|   |   \-- Questions
+|   |       |-- medical_questions.json
+|   |       \-- novel_questions.json
+|   \-- Evaluation
+|       |-- llm
+|       |   |-- __init__.py
+|       |   \-- ollama_client.py
+|       |-- metrics
+|       |   |-- __init__.py
+|       |   |-- answer_accuracy.py
+|       |   |-- context_recall.py
+|       |   |-- context_relevance.py
+|       |   |-- context_relevance_v2.py
+|       |   |-- coverage.py
+|       |   |-- faithfulness.py
+|       |   \-- rouge.py
+|       |-- generation_eval.py
+|       \-- retrieval_eval.py
+|-- hybrid_graphrag
+|   |-- config
+|   |   |-- __init__.py
+|   |   \-- settings.py
+|   |-- data
+|   |   |-- __init__.py
+|   |   |-- loader.py
+|   |   \-- preprocessor.py
+|   |-- generation
+|   |   |-- __init__.py
+|   |   |-- llm_client.py
+|   |   \-- vllm_client.py
+|   |-- knowledge_base
+|   |   |-- graph
+|   |   |   |-- graph_entity_resolution
+|   |   |   |   \-- graph_size_reduction.py
+|   |   |   |-- __init__.py
+|   |   |   |-- build_g1.py
+|   |   |   |-- build_g2.py
+|   |   |   |-- build_g3.py
+|   |   |   |-- build_g3_summary.py
+|   |   |   \-- graph_operations.py
+|   |   |-- __init__.py
+|   |   |-- build_knowledge_base.py
+|   |   |-- cross_encoder.py
+|   |   |-- display_kb.py
+|   |   |-- embeddings.py
+|   |   \-- vector_db.py
+|   |-- prompts
+|   |   |-- extraction.py
+|   |   |-- query.py
+|   |   |-- rag.py
+|   |   \-- summary.py
+|   |-- retrieval
+|   |   |-- __init__.py
+|   |   |-- dual_search.py
+|   |   |-- graph_search.py
+|   |   \-- vector_search.py
+|   |-- utils
+|   |   |-- __init__.py
+|   |   \-- utils.py
+|   |-- __init__.py
+|   \-- main.py
+|-- reasoning
+|   |-- alternative_dual_search.py
+|   |-- extract_entities.py
+|   |-- get_low_score_question.py
+|   |-- low_score_question.json
+|   \-- reasoning_evaluation.py
+|-- tests
+|   |-- __init__.py
+|   |-- check_artifacts.py
+|   |-- check_extraction.py
+|   |-- check_vector.py
+|   |-- list_models.py
+|   |-- pack_g3_inputs.py
+|   |-- pack_g3b_inputs.py
+|   |-- probe_vllm.py
+|   |-- test_crossencoder.py
+|   |-- test_faiss.py
+|   |-- test_faiss_display.py
+|   |-- test_igraph.py
+|   |-- test_leiden.py
+|   |-- test_ner.py
+|   |-- test_networkx.py
+|   |-- test_transformer.py
+|   \-- test_vector_db.py
+|-- .env
+|-- .gitignore
+|-- artifacts.zip
+|-- g3_inputs.zip
+|-- g3b_inputs.zip
+|-- project_structure.txt
+|-- README.md
+\-- requirements.txt

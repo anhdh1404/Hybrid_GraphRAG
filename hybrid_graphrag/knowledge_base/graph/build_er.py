@@ -1,0 +1,329 @@
+# ER giai đoạn A (linking) trên g3_graph: giữ nguyên node, thêm cạnh synonym giữa canonical và alias.
+#   python -m hybrid_graphrag.knowledge_base.graph.build_er medical --sweep
+#   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --source Novel-8559 --sweep
+#   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --source Novel-8559
+#   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --source Novel-8559 --llm --workers 32
+#   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --llm --workers 32      (cả 20 cuốn)
+import argparse
+import glob
+import hashlib
+import json
+import re
+import sys
+import unicodedata
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+import faiss
+import networkx as nx
+import numpy as np
+from pydantic import BaseModel
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+
+from hybrid_graphrag.config import index_dir
+from hybrid_graphrag.data.loader import load_corpus
+from hybrid_graphrag.generation.llm_client import LLMError
+from hybrid_graphrag.generation.vllm_client import (
+    VLLMOutputError, VLLMServerError, call_vllm_json, get_vllm_usage, vllm_server_ready,
+)
+from hybrid_graphrag.knowledge_base.embeddings import embed_texts
+
+MIN_DEGREE = 2
+MAX_UNITS_CTX = 5
+AUTO_MERGE = 0.90
+GRAY_LOW = 0.70
+MAX_CLUSTER_FRAC = 0.5
+MAX_KMEANS_N = 3000          # trên mức này, không thử nhiều k để tránh quá chậm
+MAX_CONSECUTIVE_ERRORS = 20
+CACHE_DIR = Path("artifacts/cache/er")
+
+TITLE_RE = re.compile(r"^(mr|mrs|ms|miss|dr|prof|sir|lady|lord|the|a|an)\.?\s+", re.I)
+
+
+class SameVerdict(BaseModel):
+    same: bool
+    reason: str
+
+
+# ---------- chuẩn hóa tên ----------
+def norm_name(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower().strip()
+    for _ in range(2):
+        s = TITLE_RE.sub("", s)
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", s).split())
+
+
+def name_sim(a: str, b: str) -> float:
+    ta, tb = set(a.split()), set(b.split())
+    if not ta or not tb:
+        return 0.0
+    jac = len(ta & tb) / len(ta | tb)
+    if a in b or b in a:
+        jac = max(jac, 0.9)
+    return jac
+
+
+# ---------- nạp đồ thị ----------
+def load_g3(base: Path, suffix: str):
+    fs = sorted(glob.glob(str(base / f"g3_graph_*-{suffix}.gml")))
+    if not fs:
+        raise FileNotFoundError(f"Không có g3_graph_*-{suffix}.gml trong {base}")
+    p = Path(fs[0])
+    return nx.read_gml(str(p)), p.stem.removeprefix("g3_graph_")
+
+
+def entity_degree(g: nx.Graph, n: str) -> int:
+    return sum(1 for _, _, d in g.edges(n, data=True) if d.get("kind") in ("mentions", "relation"))
+
+
+def entity_community(g: nx.Graph, n: str) -> int:
+    c = Counter(g.nodes[u].get("community", -1) for u in g.neighbors(n)
+                if g.nodes[u].get("kind") == "unit" and g.edges[n, u].get("kind") == "mentions")
+    c.pop(-1, None)
+    return c.most_common(1)[0][0] if c else -1
+
+
+# ---------- ngữ cảnh và vector ----------
+def context_text(g: nx.Graph, n: str) -> str:
+    rels = [g.nodes[v].get("name", v[2:]) for _, v, d in g.edges(n, data=True) if d.get("kind") == "relation"]
+    units = [g.nodes[u]["text"] for u in g.neighbors(n)
+             if g.nodes[u].get("kind") == "unit" and g.edges[n, u].get("kind") == "mentions" and g.nodes[u].get("text")]
+    return f"{g.nodes[n]['name']}. Quan hệ với: {', '.join(sorted(set(rels))[:10])}. " + " ".join(units[:MAX_UNITS_CTX])
+
+
+def build_vectors(g: nx.Graph, ents: list[str]) -> np.ndarray:
+    ctx = np.asarray(embed_texts([context_text(g, n) for n in ents], show_progress=False), dtype="float32")
+    nm = np.asarray(embed_texts([g.nodes[n]["name"] for n in ents], show_progress=False), dtype="float32")
+    v = ctx + 0.5 * nm
+    faiss.normalize_L2(v)
+    return v
+
+
+# ---------- blocking ----------
+def choose_k(vecs: np.ndarray) -> int:
+    n = len(vecs)
+    base = max(2, round(n / 10))
+    if n > MAX_KMEANS_N:
+        return base
+    best_k, best_s = None, -1.0
+    for k in sorted({max(2, base + d) for d in (-base // 2, 0, base // 2)}):
+        if k >= n:
+            continue
+        labels = KMeans(n_clusters=k, n_init=3, random_state=42).fit_predict(vecs)
+        if len(set(labels)) < 2:
+            continue
+        s = silhouette_score(vecs, labels, metric="cosine")
+        if s > best_s:
+            best_k, best_s = k, s
+    return best_k or 1
+
+
+def block(g: nx.Graph, ents: list[str], vecs: np.ndarray) -> list[list[int]]:
+    by_comm = defaultdict(list)
+    for i, n in enumerate(ents):
+        by_comm[entity_community(g, n)].append(i)
+    blocks = []
+    for c, idx in by_comm.items():
+        if len(idx) < 2:
+            continue
+        sub = vecs[idx]
+        k = choose_k(sub)
+        if k <= 1:
+            blocks.append(idx)
+            continue
+        labels = KMeans(n_clusters=k, n_init=3, random_state=42).fit_predict(sub)
+        groups = defaultdict(list)
+        for i, l in zip(idx, labels):
+            groups[l].append(i)
+        for grp in groups.values():
+            if len(grp) > MAX_CLUSTER_FRAC * len(idx):
+                print(f"  [cảnh báo] cụm {len(grp)}/{len(idx)} entity trong community {c}: nghi chaining, bỏ qua")
+            elif len(grp) >= 2:
+                blocks.append(grp)
+    return blocks
+
+
+# ---------- quyết định gộp ----------
+def score_pair(g, a: str, b: str, va: np.ndarray, vb: np.ndarray) -> float:
+    cos = float(va @ vb)
+    ns = name_sim(norm_name(g.nodes[a]["name"]), norm_name(g.nodes[b]["name"]))
+    return 0.6 * cos + 0.4 * ns
+
+
+def _cache_path(a_name: str, b_name: str, ctx_a: str, ctx_b: str) -> Path:
+    key = hashlib.sha256(json.dumps([a_name, b_name, ctx_a, ctx_b], ensure_ascii=False).encode()).hexdigest()
+    return CACHE_DIR / f"{key}.json"
+
+
+def llm_same(g, a: str, b: str) -> bool:
+    """Trả về True/False. Lỗi từng cặp (VLLMOutputError) ném ra để caller đếm và bỏ qua.
+    VLLMServerError không bắt ở đây: để lan lên và dừng hẳn."""
+    na, nb = g.nodes[a]["name"], g.nodes[b]["name"]
+    ca, cb = context_text(g, a)[:600], context_text(g, b)[:600]
+    cp = _cache_path(na, nb, ca, cb)
+    if cp.exists():
+        return bool(json.loads(cp.read_text(encoding="utf-8"))["same"])
+
+    system = ("Bạn là chuyên gia gộp thực thể trong đồ thị tri thức. Chỉ trả lời bằng JSON hợp lệ, "
+              "không có văn bản khác, không có khối markdown.")
+    user = (f"Hai thực thể sau có phải cùng một đối tượng không?\n"
+            f"A: {na}\nB: {nb}\nNgữ cảnh A: {ca}\nNgữ cảnh B: {cb}\n"
+            f'Trả về: {{"same": true|false, "reason": "..."}}')
+    out = call_vllm_json(user, system, SameVerdict, max_output_tokens=200)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cp.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+    return bool(out["same"])
+
+
+def decide_pairs(g, ents, vecs, blocks, use_llm: bool, workers: int):
+    pairs, stats = [], Counter()
+    gray = []
+    for blk in blocks:
+        for x in range(len(blk)):
+            for y in range(x + 1, len(blk)):
+                i, j = blk[x], blk[y]
+                a, b = ents[i], ents[j]
+                s = score_pair(g, a, b, vecs[i], vecs[j])
+                if s >= AUTO_MERGE:
+                    pairs.append((a, b, s, "auto"))
+                    stats["auto"] += 1
+                elif s >= GRAY_LOW:
+                    gray.append((a, b, s))
+    stats["xám"] = len(gray)
+
+    if not use_llm:
+        stats["xám_bỏ"] = len(gray)
+        return pairs, stats
+
+    consec = 0
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {ex.submit(llm_same, g, a, b): (a, b, s) for a, b, s in gray}
+        try:
+            for n, fut in enumerate(as_completed(futs), 1):
+                a, b, s = futs[fut]
+                try:
+                    same = fut.result()
+                except VLLMOutputError as e:
+                    stats["llm_lỗi"] += 1
+                    consec += 1
+                    print(f"  [bỏ qua] {g.nodes[a]['name']} / {g.nodes[b]['name']}: {e}")
+                    if consec >= MAX_CONSECUTIVE_ERRORS:
+                        raise LLMError(f"{MAX_CONSECUTIVE_ERRORS} cặp lỗi liên tiếp, nghi lỗi cấu hình")
+                    continue
+                consec = 0
+                if same:
+                    pairs.append((a, b, s, "llm"))
+                    stats["llm_yes"] += 1
+                else:
+                    stats["llm_no"] += 1
+                if n % 200 == 0 or n == len(futs):
+                    print(f"  LLM {n}/{len(futs)}")
+        except (LLMError, VLLMServerError) as e:
+            ex.shutdown(wait=False, cancel_futures=True)
+            print(f"\n[er] DỪNG: {e}\n[er] Kết quả cache đã lưu, chạy lại cùng lệnh để tiếp tục.")
+            raise
+        except KeyboardInterrupt:
+            ex.shutdown(wait=False, cancel_futures=True)
+            print("\n[er] Ngắt tay. Chạy lại để tiếp tục từ cache.")
+            raise
+    return pairs, stats
+
+
+# ---------- union-find, canonical ----------
+def cluster_pairs(g, pairs):
+    parent = {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for a, b, _, _ in pairs:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+    groups = defaultdict(list)
+    for x in parent:
+        groups[find(x)].append(x)
+    out = []
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        canon = max(members, key=lambda n: (entity_degree(g, n), len(g.nodes[n]["name"])))
+        out.append((canon, [m for m in members if m != canon]))
+    return out
+
+
+# ---------- ghi kết quả ----------
+def apply_linking(g: nx.Graph, groups) -> nx.Graph:
+    g2 = g.copy()
+    for canon, aliases in groups:
+        g2.nodes[canon]["aliases"] = " | ".join(sorted(g.nodes[x]["name"] for x in aliases))
+        for al in aliases:
+            g2.add_edge(canon, al, kind="synonym", weight=1.0)
+    return g2
+
+
+def process(domain: str, source: str | None, a) -> None:
+    base = index_dir(domain, source if domain == "novel" else None)
+    g, tag = load_g3(base, a.suffix)
+    ents = [n for n, d in g.nodes(data=True)
+            if d.get("kind") == "entity" and entity_degree(g, n) >= MIN_DEGREE]
+    print(f"\n===== {source or domain} | {tag} =====")
+    print(f"Entity: {sum(1 for _, d in g.nodes(data=True) if d.get('kind') == 'entity')}, bậc >= {MIN_DEGREE}: {len(ents)}")
+    if len(ents) < 2:
+        return
+
+    vecs = build_vectors(g, ents)
+    blocks = block(g, ents, vecs)
+    print(f"Blocking: {len(blocks)} khối, kích thước TB {np.mean([len(b) for b in blocks]) if blocks else 0:.1f}")
+
+    if a.sweep:
+        _, stats = decide_pairs(g, ents, vecs, blocks, use_llm=False, workers=1)
+        print(f"  auto >= {AUTO_MERGE}: {stats['auto']} cặp; vùng xám: {stats['xám']} cặp")
+        return
+
+    pairs, stats = decide_pairs(g, ents, vecs, blocks, use_llm=a.llm, workers=a.workers)
+    groups = cluster_pairs(g, pairs)
+    print(f"Quyết định: {dict(stats)}; {len(groups)} nhóm, {sum(len(x) for _, x in groups)} alias")
+
+    emap = {g.nodes[al]["name"]: g.nodes[canon]["name"] for canon, aliases in groups for al in aliases}
+    (base / f"er_map_{tag}.json").write_text(json.dumps({"entities": emap}, ensure_ascii=False, indent=2), encoding="utf-8")
+    with open(base / f"er_merges_{tag}.jsonl", "w", encoding="utf-8") as f:
+        for a_, b_, s, how in pairs:
+            f.write(json.dumps({"a": g.nodes[a_]["name"], "b": g.nodes[b_]["name"],
+                                "score": round(s, 4), "how": how}, ensure_ascii=False) + "\n")
+
+    g2 = apply_linking(g, groups)
+    out = base / f"g3_graph_{tag}-er.gml"
+    nx.write_gml(g2, str(out))
+    print(f"[er] đã lưu {out.name}, er_map_{tag}.json, er_merges_{tag}.jsonl")
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("domain", choices=["medical", "novel"])
+    ap.add_argument("--source")
+    ap.add_argument("--suffix", default="full")
+    ap.add_argument("--llm", action="store_true", help="gửi vùng xám cho Qwen")
+    ap.add_argument("--workers", type=int, default=16, help="số luồng gọi vLLM (khi --llm)")
+    ap.add_argument("--sweep", action="store_true", help="chỉ in thống kê, không ghi")
+    a = ap.parse_args()
+    if a.llm and not vllm_server_ready():
+        sys.exit("Không thấy server vLLM. Khởi động server trước, hoặc bỏ --llm.")
+    targets = [None] if a.domain == "medical" else (
+        [a.source] if a.source else [d["corpus_name"] for d in load_corpus("novel")])
+    for s in targets:
+        process(a.domain, s, a)
+    if a.llm:
+        u = get_vllm_usage()
+        print(f"\n[er] token vLLM: {u['calls']} lượt, {u['prompt_tokens']:,} vào, {u['output_tokens']:,} ra")
+
+
+if __name__ == "__main__":
+    main()
