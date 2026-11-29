@@ -2,8 +2,8 @@
 #   python -m hybrid_graphrag.knowledge_base.graph.build_er medical --sweep
 #   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --source Novel-8559 --sweep
 #   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --source Novel-8559
-#   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --source Novel-8559 --llm --workers 32
-#   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --llm --workers 32      (cả 20 cuốn)
+#   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --source Novel-8559 --llm --workers 16
+#   python -m hybrid_graphrag.knowledge_base.graph.build_er novel --llm --workers 16      (cả 20 cuốn)
 import argparse
 import glob
 import hashlib
@@ -41,7 +41,7 @@ MAX_CONSECUTIVE_ERRORS = 20
 CACHE_DIR = Path("artifacts/cache/er")
 
 TITLE_RE = re.compile(r"^(mr|mrs|ms|miss|dr|prof|sir|lady|lord|the|a|an)\.?\s+", re.I)
-STOP = {"of", "the", "a", "an", "and", "in", "from", "with", "for", "at", "to", "on"}
+STOP = {"of", "the", "an", "and", "in", "from", "with", "for", "at", "to", "on"}  # "a" bỏ khỏi STOP: thường là ký hiệu (COCK A)
 OPPOSITES = [{"male", "female"}, {"up", "down"}, {"upper", "lower"}, {"before", "after"},
              {"left", "right"}, {"inner", "outer"}, {"positive", "negative"}]
 
@@ -174,8 +174,8 @@ def score_pair(g, a: str, b: str, va: np.ndarray, vb: np.ndarray) -> float:
     cos = float(va @ vb)
     ns = name_sim(ta, tb)
     s = 0.6 * cos + 0.4 * ns
-    if ns < MIN_NAME_SIM_AUTO:
-        s = min(s, GRAY_LOW - 1e-6)   # tên khác nhiều: không auto, chỉ cho LLM xét
+    if ns < MIN_NAME_SIM_AUTO and s >= AUTO_MERGE:
+        s = AUTO_MERGE - 1e-6         # cosine cao nhưng tên lệch: hạ xuống vùng xám, không auto
     return s
 
 
