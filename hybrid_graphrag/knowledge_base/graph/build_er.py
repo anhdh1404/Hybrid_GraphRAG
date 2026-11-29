@@ -34,12 +34,16 @@ MIN_DEGREE = 2
 MAX_UNITS_CTX = 5
 AUTO_MERGE = 0.90
 GRAY_LOW = 0.70
+MIN_NAME_SIM_AUTO = 0.5      # dưới mức này không được auto-merge, dù cosine cao
 MAX_CLUSTER_FRAC = 0.5
-MAX_KMEANS_N = 3000          # trên mức này, không thử nhiều k để tránh quá chậm
+MAX_KMEANS_N = 3000
 MAX_CONSECUTIVE_ERRORS = 20
 CACHE_DIR = Path("artifacts/cache/er")
 
 TITLE_RE = re.compile(r"^(mr|mrs|ms|miss|dr|prof|sir|lady|lord|the|a|an)\.?\s+", re.I)
+STOP = {"of", "the", "a", "an", "and", "in", "from", "with", "for", "at", "to", "on"}
+OPPOSITES = [{"male", "female"}, {"up", "down"}, {"upper", "lower"}, {"before", "after"},
+             {"left", "right"}, {"inner", "outer"}, {"positive", "negative"}]
 
 
 class SameVerdict(BaseModel):
@@ -48,21 +52,38 @@ class SameVerdict(BaseModel):
 
 
 # ---------- chuẩn hóa tên ----------
-def norm_name(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower().strip()
+def raw_tokens(s: str) -> set[str]:
+    """Token có giữ dấu nháy: S và S' là hai đối tượng khác nhau."""
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     for _ in range(2):
         s = TITLE_RE.sub("", s)
-    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", s).split())
+    return set(re.findall(r"[a-z0-9]+'*", s))
 
 
-def name_sim(a: str, b: str) -> float:
-    ta, tb = set(a.split()), set(b.split())
-    if not ta or not tb:
+def _stem(t: str) -> str:
+    return t[:-1] if len(t) > 3 and t.endswith("s") else t
+
+
+def name_sim(ta: set[str], tb: set[str]) -> float:
+    """Jaccard trên token đã bỏ số nhiều và từ dừng. Không dùng substring."""
+    a = {_stem(t) for t in ta - STOP}
+    b = {_stem(t) for t in tb - STOP}
+    if not a or not b:
         return 0.0
-    jac = len(ta & tb) / len(ta | tb)
-    if a in b or b in a:
-        jac = max(jac, 0.9)
-    return jac
+    return len(a & b) / len(a | b)
+
+
+def conflict(ta: set[str], tb: set[str]) -> bool:
+    """Khác biệt cấu trúc giữa hai tên thì không bao giờ gộp."""
+    for t in (ta ^ tb) - STOP:
+        base = t.rstrip("'")
+        if len(base) == 1 or t.endswith("'") or any(c.isdigit() for c in t):
+            return True
+    for pair in OPPOSITES:
+        x, y = ta & pair, tb & pair
+        if x and y and x != y:
+            return True
+    return False
 
 
 # ---------- nạp đồ thị ----------
@@ -147,9 +168,15 @@ def block(g: nx.Graph, ents: list[str], vecs: np.ndarray) -> list[list[int]]:
 
 # ---------- quyết định gộp ----------
 def score_pair(g, a: str, b: str, va: np.ndarray, vb: np.ndarray) -> float:
+    ta, tb = raw_tokens(g.nodes[a]["name"]), raw_tokens(g.nodes[b]["name"])
+    if conflict(ta, tb):
+        return 0.0
     cos = float(va @ vb)
-    ns = name_sim(norm_name(g.nodes[a]["name"]), norm_name(g.nodes[b]["name"]))
-    return 0.6 * cos + 0.4 * ns
+    ns = name_sim(ta, tb)
+    s = 0.6 * cos + 0.4 * ns
+    if ns < MIN_NAME_SIM_AUTO:
+        s = min(s, GRAY_LOW - 1e-6)   # tên khác nhiều: không auto, chỉ cho LLM xét
+    return s
 
 
 def _cache_path(a_name: str, b_name: str, ctx_a: str, ctx_b: str) -> Path:
@@ -158,8 +185,7 @@ def _cache_path(a_name: str, b_name: str, ctx_a: str, ctx_b: str) -> Path:
 
 
 def llm_same(g, a: str, b: str) -> bool:
-    """Trả về True/False. Lỗi từng cặp (VLLMOutputError) ném ra để caller đếm và bỏ qua.
-    VLLMServerError không bắt ở đây: để lan lên và dừng hẳn."""
+    """Lỗi từng cặp (VLLMOutputError) ném ra để caller đếm. VLLMServerError lan lên và dừng hẳn."""
     na, nb = g.nodes[a]["name"], g.nodes[b]["name"]
     ca, cb = context_text(g, a)[:600], context_text(g, b)[:600]
     cp = _cache_path(na, nb, ca, cb)
@@ -168,7 +194,8 @@ def llm_same(g, a: str, b: str) -> bool:
 
     system = ("Bạn là chuyên gia gộp thực thể trong đồ thị tri thức. Chỉ trả lời bằng JSON hợp lệ, "
               "không có văn bản khác, không có khối markdown.")
-    user = (f"Hai thực thể sau có phải cùng một đối tượng không?\n"
+    user = (f"Hai thực thể sau có phải cùng một đối tượng không? Lưu ý: tên khác nhau ở số, "
+            f"chữ cái đơn, dấu nháy (') hoặc đối nghĩa (male/female) thì là hai đối tượng khác nhau.\n"
             f"A: {na}\nB: {nb}\nNgữ cảnh A: {ca}\nNgữ cảnh B: {cb}\n"
             f'Trả về: {{"same": true|false, "reason": "..."}}')
     out = call_vllm_json(user, system, SameVerdict, max_output_tokens=200)
@@ -191,6 +218,8 @@ def decide_pairs(g, ents, vecs, blocks, use_llm: bool, workers: int):
                     stats["auto"] += 1
                 elif s >= GRAY_LOW:
                     gray.append((a, b, s))
+                else:
+                    stats["loại"] += 1
     stats["xám"] = len(gray)
 
     if not use_llm:
@@ -284,7 +313,7 @@ def process(domain: str, source: str | None, a) -> None:
 
     if a.sweep:
         _, stats = decide_pairs(g, ents, vecs, blocks, use_llm=False, workers=1)
-        print(f"  auto >= {AUTO_MERGE}: {stats['auto']} cặp; vùng xám: {stats['xám']} cặp")
+        print(f"  Quyết định: {dict(stats)}")
         return
 
     pairs, stats = decide_pairs(g, ents, vecs, blocks, use_llm=a.llm, workers=a.workers)
