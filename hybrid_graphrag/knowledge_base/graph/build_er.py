@@ -8,6 +8,7 @@ import argparse
 import glob
 import hashlib
 import json
+import random
 import re
 import sys
 import unicodedata
@@ -35,9 +36,11 @@ MAX_UNITS_CTX = 5
 AUTO_MERGE = 0.90
 GRAY_LOW = 0.70
 MIN_NAME_SIM_AUTO = 0.5      # dưới mức này không được auto-merge, dù cosine cao
-MAX_CLUSTER_FRAC = 0.5
+MAX_CLUSTER_FRAC = 0.5       # cụm vẫn lớn hơn mức này sau khi chia đệ quy thì bỏ qua
 MAX_KMEANS_N = 3000
 MAX_CONSECUTIVE_ERRORS = 20
+MAX_SPLIT_DEPTH = 3
+CONFLICT_SAMPLE = 20        # số cặp bị conflict in ra để kiểm tra
 CACHE_DIR = Path("artifacts/cache/er")
 
 TITLE_RE = re.compile(r"^(mr|mrs|ms|miss|dr|prof|sir|lady|lord|the|a|an)\.?\s+", re.I)
@@ -141,6 +144,26 @@ def choose_k(vecs: np.ndarray) -> int:
     return best_k or 1
 
 
+def split_group(vecs: np.ndarray, members: list[int], depth: int = 0) -> list[list[int]]:
+    """Chia đệ quy một nhóm quá lớn bằng k-means với k lớn hơn. members là chỉ số toàn cục (vào ents/vecs)."""
+    if len(members) < 2:
+        return []
+    if len(members) <= 10 or depth >= MAX_SPLIT_DEPTH:
+        return [members]
+    k = min(len(members) - 1, max(2, len(members) // 5))
+    labels = KMeans(n_clusters=k, n_init=3, random_state=42).fit_predict(vecs[members])
+    groups = defaultdict(list)
+    for i, l in zip(members, labels):
+        groups[l].append(i)
+    out = []
+    for grp in groups.values():
+        if len(grp) > MAX_CLUSTER_FRAC * len(members):
+            out.extend(split_group(vecs, grp, depth + 1))
+        elif len(grp) >= 2:
+            out.append(grp)
+    return out
+
+
 def block(g: nx.Graph, ents: list[str], vecs: np.ndarray) -> list[list[int]]:
     by_comm = defaultdict(list)
     for i, n in enumerate(ents):
@@ -149,18 +172,17 @@ def block(g: nx.Graph, ents: list[str], vecs: np.ndarray) -> list[list[int]]:
     for c, idx in by_comm.items():
         if len(idx) < 2:
             continue
-        sub = vecs[idx]
-        k = choose_k(sub)
+        k = choose_k(vecs[idx])
         if k <= 1:
             blocks.append(idx)
             continue
-        labels = KMeans(n_clusters=k, n_init=3, random_state=42).fit_predict(sub)
+        labels = KMeans(n_clusters=k, n_init=3, random_state=42).fit_predict(vecs[idx])
         groups = defaultdict(list)
-        for i, l in zip(idx, labels):
+        for i, l in zip(idx, labels):   # i là chỉ số toàn cục
             groups[l].append(i)
         for grp in groups.values():
             if len(grp) > MAX_CLUSTER_FRAC * len(idx):
-                print(f"  [cảnh báo] cụm {len(grp)}/{len(idx)} entity trong community {c}: nghi chaining, bỏ qua")
+                blocks.extend(split_group(vecs, grp))
             elif len(grp) >= 2:
                 blocks.append(grp)
     return blocks
@@ -169,8 +191,6 @@ def block(g: nx.Graph, ents: list[str], vecs: np.ndarray) -> list[list[int]]:
 # ---------- quyết định gộp ----------
 def score_pair(g, a: str, b: str, va: np.ndarray, vb: np.ndarray) -> float:
     ta, tb = raw_tokens(g.nodes[a]["name"]), raw_tokens(g.nodes[b]["name"])
-    if conflict(ta, tb):
-        return 0.0
     cos = float(va @ vb)
     ns = name_sim(ta, tb)
     s = 0.6 * cos + 0.4 * ns
@@ -204,14 +224,19 @@ def llm_same(g, a: str, b: str) -> bool:
     return bool(out["same"])
 
 
-def decide_pairs(g, ents, vecs, blocks, use_llm: bool, workers: int):
+def decide_pairs(g, ents, vecs, blocks, use_llm: bool, workers: int, show_conflicts: bool = False):
     pairs, stats = [], Counter()
-    gray = []
+    gray, conflicted = [], []
     for blk in blocks:
         for x in range(len(blk)):
             for y in range(x + 1, len(blk)):
                 i, j = blk[x], blk[y]
                 a, b = ents[i], ents[j]
+                ta, tb = raw_tokens(g.nodes[a]["name"]), raw_tokens(g.nodes[b]["name"])
+                if conflict(ta, tb):
+                    stats["loại_conflict"] += 1
+                    conflicted.append((g.nodes[a]["name"], g.nodes[b]["name"]))
+                    continue
                 s = score_pair(g, a, b, vecs[i], vecs[j])
                 if s >= AUTO_MERGE:
                     pairs.append((a, b, s, "auto"))
@@ -219,8 +244,13 @@ def decide_pairs(g, ents, vecs, blocks, use_llm: bool, workers: int):
                 elif s >= GRAY_LOW:
                     gray.append((a, b, s))
                 else:
-                    stats["loại"] += 1
+                    stats["loại_điểm"] += 1
     stats["xám"] = len(gray)
+
+    if show_conflicts and conflicted:
+        print(f"  [conflict] {len(conflicted)} cặp bị chặn, mẫu ngẫu nhiên {min(CONFLICT_SAMPLE, len(conflicted))}:")
+        for na, nb in random.sample(conflicted, min(CONFLICT_SAMPLE, len(conflicted))):
+            print(f"     - {na!r}  <->  {nb!r}")
 
     if not use_llm:
         stats["xám_bỏ"] = len(gray)
@@ -309,10 +339,11 @@ def process(domain: str, source: str | None, a) -> None:
 
     vecs = build_vectors(g, ents)
     blocks = block(g, ents, vecs)
-    print(f"Blocking: {len(blocks)} khối, kích thước TB {np.mean([len(b) for b in blocks]) if blocks else 0:.1f}")
+    sizes = [len(b) for b in blocks]
+    print(f"Blocking: {len(blocks)} khối, kích thước TB {np.mean(sizes) if sizes else 0:.1f}, max {max(sizes, default=0)}")
 
     if a.sweep:
-        _, stats = decide_pairs(g, ents, vecs, blocks, use_llm=False, workers=1)
+        _, stats = decide_pairs(g, ents, vecs, blocks, use_llm=False, workers=1, show_conflicts=True)
         print(f"  Quyết định: {dict(stats)}")
         return
 
