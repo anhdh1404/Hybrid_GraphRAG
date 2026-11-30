@@ -33,14 +33,14 @@ from hybrid_graphrag.knowledge_base.embeddings import embed_texts
 
 MIN_DEGREE = 2
 MAX_UNITS_CTX = 5
-AUTO_MERGE = 0.90
+AUTO_MERGE = 0.93            # nâng từ 0.90: tránh gộp nhầm "... SUPPLEMENT" với bản không có
 GRAY_LOW = 0.70
 MIN_NAME_SIM_AUTO = 0.5      # dưới mức này không được auto-merge, dù cosine cao
 MAX_CLUSTER_FRAC = 0.5       # cụm vẫn lớn hơn mức này sau khi chia đệ quy thì bỏ qua
 MAX_KMEANS_N = 3000
 MAX_CONSECUTIVE_ERRORS = 20
 MAX_SPLIT_DEPTH = 3
-CONFLICT_SAMPLE = 20        # số cặp bị conflict in ra để kiểm tra
+CONFLICT_SAMPLE = 20         # số cặp bị conflict in ra để kiểm tra
 CACHE_DIR = Path("artifacts/cache/er")
 
 TITLE_RE = re.compile(r"^(mr|mrs|ms|miss|dr|prof|sir|lady|lord|the|a|an)\.?\s+", re.I)
@@ -77,11 +77,14 @@ def name_sim(ta: set[str], tb: set[str]) -> float:
 
 
 def conflict(ta: set[str], tb: set[str]) -> bool:
-    """Khác biệt cấu trúc giữa hai tên thì không bao giờ gộp."""
-    for t in (ta ^ tb) - STOP:
-        base = t.rstrip("'")
-        if len(base) == 1 or t.endswith("'") or any(c.isdigit() for c in t):
-            return True
+    """Chặn khi khác biệt nằm ở ký hiệu (dấu nháy, hoặc chữ cái đơn ở cả hai bên nhưng khác nhau)
+    hoặc đối nghĩa. Không chặn khi chỉ khác từ thường hoặc khác số đếm."""
+    if any(t.endswith("'") for t in (ta ^ tb) - STOP):   # S' khác S
+        return True
+    sym_a = {t for t in ta - STOP if len(t.rstrip("'")) == 1}
+    sym_b = {t for t in tb - STOP if len(t.rstrip("'")) == 1}
+    if sym_a and sym_b and sym_a != sym_b:              # WIRE A / WIRE B
+        return True
     for pair in OPPOSITES:
         x, y = ta & pair, tb & pair
         if x and y and x != y:
