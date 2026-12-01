@@ -1,11 +1,10 @@
-# G1: trích semantic unit + entity + quan hệ từ từng chunk, rồi dựng đồ thị.
-#   python -m hybrid_graphrag.knowledge_base.graph.build_g1 medical --extractor vllm --workers 32 --suffix full
-#   python -m hybrid_graphrag.knowledge_base.graph.build_g1 novel --source Novel-25646 --extractor vllm
-#   python -m hybrid_graphrag.knowledge_base.graph.build_g1 novel --extractor vllm          (cả 20 cuốn)
-#   --extractor gemini (mặc định): dùng Gemini, chạy tuần tự (tốn quota)
+# G1: trích semantic unit + entity + quan hệ từ từng chunk bằng Qwen (vLLM), rồi dựng đồ thị.
+#   python -m hybrid_graphrag.knowledge_base.graph.build_g1 medical --workers 32 --suffix full
+#   python -m hybrid_graphrag.knowledge_base.graph.build_g1 novel --source Novel-25646
+#   python -m hybrid_graphrag.knowledge_base.graph.build_g1 novel                  (cả 20 cuốn)
 #   --suffix NAME: thêm vào tên file kết quả, nhờ đó các lần chạy khác nhau không lẫn nhau (chạy tiếp thì dùng lại cùng suffix)
 #   --max-chunks N: chỉ xử lý N chunk chưa xong của mỗi cuốn (để thử nhỏ)
-#   --graph-only: không gọi LLM, chỉ lọc lại từ đầu ra thô và dựng lại đồ thị (truyền cùng --extractor/--model/--suffix)
+#   --graph-only: không gọi LLM, chỉ lọc lại từ đầu ra thô và dựng lại đồ thị
 import argparse
 import json
 import re
@@ -15,16 +14,19 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import networkx as nx
 
-from hybrid_graphrag.config import G1_MAX_TOKENS, LLM_MODEL, VLLM_MODEL, VLLM_WORKERS, index_dir
+from hybrid_graphrag.config import G1_MAX_TOKENS, VLLM_MODEL, VLLM_WORKERS, index_dir
 from hybrid_graphrag.data.loader import load_corpus
 from hybrid_graphrag.data.preprocessor import make_chunks
-from hybrid_graphrag.generation.llm_client import LLMBlockedError, LLMError, call_gemini_json
 from hybrid_graphrag.generation.vllm_client import (
-    VLLMOutputError, call_vllm_json, get_vllm_usage, vllm_server_ready,
+    LLMError, VLLMOutputError, VLLMServerError, call_vllm_json, get_vllm_usage, vllm_server_ready,
 )
 from hybrid_graphrag.prompts.extraction import Extraction, build_extraction_prompt, clean_extraction
 
 MAX_CONSECUTIVE_ERRORS = 20  # quá ngưỡng này thường là lỗi cấu hình (schema, prompt), không phải lỗi từng chunk
+
+
+class TooManyErrors(RuntimeError):
+    """Nhiều chunk lỗi liên tiếp: nghi lỗi cấu hình (schema, prompt), dừng để kiểm tra."""
 
 
 def slug(model: str) -> str:
@@ -56,20 +58,17 @@ def read_done(path, reclean: bool = False, stats: dict | None = None) -> dict[st
     return done
 
 
-def extract_chunk(extractor: str, model: str, text: str) -> dict:
+def extract_chunk(model: str, text: str) -> dict:
     system, user = build_extraction_prompt(text)
-    if extractor == "vllm":
-        return call_vllm_json(user, system, Extraction, max_output_tokens=G1_MAX_TOKENS, model=model)
-    return call_gemini_json(user, system, Extraction, model=model, max_output_tokens=G1_MAX_TOKENS)
+    return call_vllm_json(user, system, Extraction, max_output_tokens=G1_MAX_TOKENS, model=model)
 
 
-def extract_all(units_path, chunks, extractor, model, workers, max_chunks) -> dict[str, list[dict]]:
+def extract_all(units_path, chunks, model, workers, max_chunks) -> dict[str, list[dict]]:
     done = read_done(units_path, reclean=True)
     todo = [c for c in chunks if c["chunk_id"] not in done]
     if max_chunks is not None:
         todo = todo[:max_chunks]
-    print(f"[g1] {len(done)}/{len(chunks)} chunk đã xong, sẽ xử lý {len(todo)} chunk "
-          f"(extractor={extractor}, model={model}, workers={workers})")
+    print(f"[g1] {len(done)}/{len(chunks)} chunk đã xong, sẽ xử lý {len(todo)} chunk (model={model}, workers={workers})")
     if not todo:
         return done
 
@@ -78,18 +77,18 @@ def extract_all(units_path, chunks, extractor, model, workers, max_chunks) -> di
     t0 = last_t = time.time()
     last_n = 0
     with open(units_path, "a", encoding="utf-8") as f, ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {ex.submit(extract_chunk, extractor, model, c["text"]): c for c in todo}
+        futs = {ex.submit(extract_chunk, model, c["text"]): c for c in todo}
         try:
             for n, fut in enumerate(as_completed(futs), 1):
                 c = futs[fut]
                 try:
                     data = fut.result()
-                except (VLLMOutputError, LLMBlockedError) as e:
+                except VLLMOutputError as e:
                     skipped += 1
                     consec += 1
-                    print(f"  [bỏ qua] {c['chunk_id']}: {e}")
+                    print(f"  [bỏ qua] {c['chunk_id']}: {str(e)[:150]}")
                     if consec >= MAX_CONSECUTIVE_ERRORS:
-                        raise LLMError(f"{MAX_CONSECUTIVE_ERRORS} chunk lỗi liên tiếp, nghi lỗi cấu hình (schema/prompt)")
+                        raise TooManyErrors(f"{MAX_CONSECUTIVE_ERRORS} chunk lỗi liên tiếp")
                     continue
                 consec = 0
                 units = clean_extraction(data, stats)
@@ -100,13 +99,12 @@ def extract_all(units_path, chunks, extractor, model, workers, max_chunks) -> di
                     now = time.time()
                     rate = (n - last_n) / max(now - last_t, 1e-9)   # tốc độ của 10 chunk gần nhất
                     last_t, last_n = now, n
-                    print(f"  {n}/{len(todo)}  ({rate:.2f} chunk/giây gần đây, còn ~{(len(todo) - n) / max(rate, 1e-9) / 60:.0f} phút)")
-        except LLMError as e:
+                    print(f"  {n}/{len(todo)}  ({rate:.2f} chunk/giây gần đây, "
+                          f"còn ~{(len(todo) - n) / max(rate, 1e-9) / 60:.0f} phút)")
+        except BaseException:
+            # dừng sạch khi lỗi server, lỗi liên tiếp hoặc Ctrl+C; kết quả từng chunk đã được ghi
             ex.shutdown(wait=False, cancel_futures=True)
-            print(f"\n[g1] DỪNG: {e}\n[g1] Kết quả đã lưu, chạy lại cùng lệnh để tiếp tục.")
-        except KeyboardInterrupt:
-            ex.shutdown(wait=False, cancel_futures=True)
-            print("\n[g1] Ngắt tay. Kết quả đã lưu, chạy lại để tiếp tục.")
+            raise
     print(f"[g1] {(time.time() - t0) / 60:.1f} phút; bỏ qua {skipped} chunk lỗi (sẽ thử lại ở lần chạy sau)")
     print(f"[g1] thống kê lọc của lần chạy này: {stats}")
     return done
@@ -164,7 +162,7 @@ def process(domain: str, source: str | None, a, model: str, workers: int) -> Non
         extractions = read_done(units_path, reclean=True, stats=fstats)
         print(f"[g1] đã lọc lại {len(extractions)} chunk từ đầu ra thô; thống kê lọc: {fstats}")
     else:
-        extractions = extract_all(units_path, chunks, a.extractor, model, workers, a.max_chunks)
+        extractions = extract_all(units_path, chunks, model, workers, a.max_chunks)
 
     g = build_graph(chunks, extractions)
     kinds = [d["kind"] for _, d in g.nodes(data=True)]
@@ -179,25 +177,27 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("domain", choices=["medical", "novel"])
     ap.add_argument("--source", help="novel: chỉ một cuốn (mặc định: cả 20 cuốn)")
-    ap.add_argument("--extractor", choices=["gemini", "vllm"], default="gemini")
-    ap.add_argument("--model", help="mặc định: VLLM_MODEL (vllm) hoặc LLM_MODEL (gemini)")
+    ap.add_argument("--model", default=VLLM_MODEL, help="mặc định: VLLM_MODEL trong settings")
     ap.add_argument("--suffix", help="hậu tố tên file kết quả, ví dụ 'full'")
-    ap.add_argument("--workers", type=int, default=VLLM_WORKERS, help="chỉ áp dụng cho vllm (16 mỗi server)")
+    ap.add_argument("--workers", type=int, default=VLLM_WORKERS, help="số yêu cầu song song tới vLLM")
     ap.add_argument("--max-chunks", type=int)
     ap.add_argument("--graph-only", action="store_true")
     a = ap.parse_args()
 
-    model = a.model or (VLLM_MODEL if a.extractor == "vllm" else LLM_MODEL)
-    workers = a.workers if a.extractor == "vllm" else 1  # client Gemini không an toàn khi chạy đa luồng
-    if a.extractor == "vllm" and not a.graph_only and not vllm_server_ready():
+    if not a.graph_only and not vllm_server_ready():
         sys.exit("Không thấy server vLLM. Khởi động server trước, hoặc dùng --graph-only.")
 
     targets = [None] if a.domain == "medical" else (
         [a.source] if a.source else [d["corpus_name"] for d in load_corpus("novel")])
-    for src in targets:
-        process(a.domain, src, a, model, workers)
+    try:
+        for src in targets:
+            process(a.domain, src, a, a.model, a.workers)
+    except (VLLMServerError, TooManyErrors) as e:
+        sys.exit(f"\n[g1] DỪNG: {e}\n[g1] Kết quả đã lưu, chạy lại cùng lệnh để tiếp tục.")
+    except KeyboardInterrupt:
+        sys.exit("\n[g1] Ngắt tay. Kết quả đã lưu, chạy lại để tiếp tục.")
 
-    if a.extractor == "vllm" and not a.graph_only:
+    if not a.graph_only:
         u = get_vllm_usage()
         print(f"\n[g1] token vLLM: {u['calls']} lượt gọi, {u['prompt_tokens']:,} vào, {u['output_tokens']:,} ra")
 

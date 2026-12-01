@@ -1,4 +1,4 @@
-"""Gọi Qwen3-4B-Instruct-2507 chạy trên server vLLM (API tương thích OpenAI). Dùng cho G1 và tóm tắt G3."""
+"""Gọi Qwen3-4B-Instruct-2507 chạy trên server vLLM (API tương thích OpenAI). Dùng cho G1, tóm tắt G3, judge và sinh câu trả lời."""
 import itertools
 import json
 import threading
@@ -6,7 +6,6 @@ import threading
 import httpx
 
 from hybrid_graphrag.config import G1_MAX_TOKENS, VLLM_MODEL, VLLM_TIMEOUT, VLLM_URLS
-from hybrid_graphrag.generation.llm_client import LLMError
 
 ATTEMPT_TEMPS = (0.0, 0.4, 0.7)  # lần đầu tất định; thử lại thì tăng nhiệt độ để không lặp đúng lỗi cũ
 SUMMARY_MAX_TOKENS = 400         # tóm tắt community tối đa ~200 từ
@@ -14,6 +13,10 @@ _lock = threading.Lock()
 _usage = {"calls": 0, "prompt_tokens": 0, "output_tokens": 0}
 _urls = itertools.cycle(VLLM_URLS)   # luân phiên giữa các server (mỗi GPU một server)
 _http = httpx.Client(timeout=httpx.Timeout(VLLM_TIMEOUT, connect=10.0), limits=httpx.Limits(max_connections=128))
+
+
+class LLMError(Exception):
+    """Lớp lỗi gốc cho mọi lỗi gọi LLM. Các module khác bắt lớp này khi cần."""
 
 
 class VLLMServerError(LLMError):
@@ -101,7 +104,7 @@ def call_vllm_text(
     max_output_tokens: int = SUMMARY_MAX_TOKENS,
     model: str | None = None,
 ) -> str:
-    """Gọi server vLLM, trả về văn bản thường (không ép JSON). Dùng cho tóm tắt."""
+    """Gọi server vLLM, trả về văn bản thường (không ép JSON). Dùng cho tóm tắt và sinh câu trả lời."""
     model = model or VLLM_MODEL
     messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + [
         {"role": "user", "content": user_prompt}]

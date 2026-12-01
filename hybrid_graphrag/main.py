@@ -4,9 +4,10 @@
 import argparse
 import sys
 
-from hybrid_graphrag.config import LLM_MODEL, RETRIEVAL_BY_TYPE
-from hybrid_graphrag.generation.llm_client import call_gemini
+from hybrid_graphrag.config import RETRIEVAL_BY_TYPE, VLLM_MODEL
+from hybrid_graphrag.generation.vllm_client import call_vllm_text
 from hybrid_graphrag.prompts.rag import build_prompt
+from hybrid_graphrag.retrieval.graph_search import retrieve_graph
 from hybrid_graphrag.retrieval.vector_search import get_db, vector_search
 
 DEFAULT_CFG = {"top_k": 10, "max_output_tokens": 512}
@@ -17,7 +18,7 @@ def retrieve_vector(question: str, domain: str, source: str | None, top_k: int) 
 
 
 # Thêm cách truy xuất mới vào đây, ví dụ "hybrid": retrieve_hybrid (dual_search) khi làm xong.
-RETRIEVERS = {"vector": retrieve_vector}
+RETRIEVERS = {"vector": retrieve_vector, "graph": retrieve_graph}
 
 
 def answer_question(
@@ -26,7 +27,7 @@ def answer_question(
     source: str | None = None,
     question_type: str | None = None,
     top_k: int | None = None,
-    model: str = LLM_MODEL,
+    model: str | None = None,
     mode: str = "vector",
 ) -> dict:
     if mode not in RETRIEVERS:
@@ -35,7 +36,7 @@ def answer_question(
     k = top_k or cfg["top_k"]
     ret = RETRIEVERS[mode](question, domain, source, k)
     system, user = build_prompt(question, ret["chunks"], question_type, facts=ret.get("facts") or None)
-    answer = call_gemini(user, system, model=model, max_output_tokens=cfg["max_output_tokens"])
+    answer = call_vllm_text(user, system, max_output_tokens=cfg["max_output_tokens"], model=model or VLLM_MODEL)
     return {"answer": answer, "chunks": ret["chunks"], "facts": ret.get("facts", []), "top_k": k, "mode": mode}
 
 

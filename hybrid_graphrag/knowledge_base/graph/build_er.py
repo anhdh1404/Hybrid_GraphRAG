@@ -25,7 +25,6 @@ from sklearn.metrics import silhouette_score
 
 from hybrid_graphrag.config import index_dir
 from hybrid_graphrag.data.loader import load_corpus
-from hybrid_graphrag.generation.llm_client import LLMError
 from hybrid_graphrag.generation.vllm_client import (
     VLLMOutputError, VLLMServerError, call_vllm_json, get_vllm_usage, vllm_server_ready,
 )
@@ -47,6 +46,10 @@ TITLE_RE = re.compile(r"^(mr|mrs|ms|miss|dr|prof|sir|lady|lord|the|a|an)\.?\s+",
 STOP = {"of", "the", "an", "and", "in", "from", "with", "for", "at", "to", "on"}  # "a" bỏ khỏi STOP: thường là ký hiệu (COCK A)
 OPPOSITES = [{"male", "female"}, {"up", "down"}, {"upper", "lower"}, {"before", "after"},
              {"left", "right"}, {"inner", "outer"}, {"positive", "negative"}]
+
+
+class TooManyErrors(RuntimeError):
+    """Nhiều cặp lỗi liên tiếp: nghi lỗi cấu hình (prompt, schema), dừng để kiểm tra."""
 
 
 class SameVerdict(BaseModel):
@@ -208,7 +211,7 @@ def _cache_path(a_name: str, b_name: str, ctx_a: str, ctx_b: str) -> Path:
 
 
 def llm_same(g, a: str, b: str) -> bool:
-    """Lỗi từng cặp (VLLMOutputError) ném ra để caller đếm. VLLMServerError lan lên và dừng hẳn."""
+    """VLLMOutputError (lỗi riêng cặp này) và VLLMServerError (server) đều lan lên để caller xử lý."""
     na, nb = g.nodes[a]["name"], g.nodes[b]["name"]
     ca, cb = context_text(g, a)[:600], context_text(g, b)[:600]
     cp = _cache_path(na, nb, ca, cb)
@@ -270,9 +273,9 @@ def decide_pairs(g, ents, vecs, blocks, use_llm: bool, workers: int, show_confli
                 except VLLMOutputError as e:
                     stats["llm_lỗi"] += 1
                     consec += 1
-                    print(f"  [bỏ qua] {g.nodes[a]['name']} / {g.nodes[b]['name']}: {e}")
+                    print(f"  [bỏ qua] {g.nodes[a]['name']} / {g.nodes[b]['name']}: {str(e)[:150]}")
                     if consec >= MAX_CONSECUTIVE_ERRORS:
-                        raise LLMError(f"{MAX_CONSECUTIVE_ERRORS} cặp lỗi liên tiếp, nghi lỗi cấu hình")
+                        raise TooManyErrors(f"{MAX_CONSECUTIVE_ERRORS} cặp lỗi liên tiếp")
                     continue
                 consec = 0
                 if same:
@@ -282,13 +285,9 @@ def decide_pairs(g, ents, vecs, blocks, use_llm: bool, workers: int, show_confli
                     stats["llm_no"] += 1
                 if n % 200 == 0 or n == len(futs):
                     print(f"  LLM {n}/{len(futs)}")
-        except (LLMError, VLLMServerError) as e:
+        except BaseException:
+            # dừng sạch khi lỗi server, lỗi liên tiếp hoặc Ctrl+C; cache đã lưu từng cặp
             ex.shutdown(wait=False, cancel_futures=True)
-            print(f"\n[er] DỪNG: {e}\n[er] Kết quả cache đã lưu, chạy lại cùng lệnh để tiếp tục.")
-            raise
-        except KeyboardInterrupt:
-            ex.shutdown(wait=False, cancel_futures=True)
-            print("\n[er] Ngắt tay. Chạy lại để tiếp tục từ cache.")
             raise
     return pairs, stats
 
@@ -381,8 +380,13 @@ def main() -> None:
         sys.exit("Không thấy server vLLM. Khởi động server trước, hoặc bỏ --llm.")
     targets = [None] if a.domain == "medical" else (
         [a.source] if a.source else [d["corpus_name"] for d in load_corpus("novel")])
-    for s in targets:
-        process(a.domain, s, a)
+    try:
+        for s in targets:
+            process(a.domain, s, a)
+    except (VLLMServerError, TooManyErrors) as e:
+        sys.exit(f"\n[er] DỪNG: {e}\n[er] Cache đã lưu, chạy lại cùng lệnh để tiếp tục.")
+    except KeyboardInterrupt:
+        sys.exit("\n[er] Ngắt tay. Chạy lại để tiếp tục từ cache.")
     if a.llm:
         u = get_vllm_usage()
         print(f"\n[er] token vLLM: {u['calls']} lượt, {u['prompt_tokens']:,} vào, {u['output_tokens']:,} ra")

@@ -1,4 +1,4 @@
-# Bốn metric theo cấu hình của GraphRAG-Bench, judge là Gemini
+# Bốn metric theo cấu hình của GraphRAG-Bench, judge là Qwen qua vLLM
 # (mỗi metric = 1 lần gọi LLM; ROUGE-L không gọi LLM).
 #   Fact Retrieval, Complex Reasoning : answer_correctness + ROUGE-L
 #   Contextual Summarize              : answer_correctness + coverage
@@ -9,7 +9,7 @@ import statistics
 from pydantic import BaseModel
 from rouge_score import rouge_scorer
 
-from hybrid_graphrag.generation.llm_client import call_gemini_json
+from hybrid_graphrag.generation.vllm_client import call_vllm_json
 
 METRICS_BY_TYPE = {
     "Fact Retrieval": ["rouge_l", "answer_correctness"],
@@ -54,7 +54,8 @@ Break both texts into short, self-contained, atomic statements, then classify:
 - tp: statements in the answer that are present in, or directly supported by, the ground truth.
 - fp: statements in the answer that are not supported by the ground truth (including contradictions).
 - fn: statements in the ground truth that the answer is missing.
-Judge only against the ground truth, not against outside knowledge. Ignore wording and style; compare meaning. Return JSON.
+Judge only against the ground truth, not against outside knowledge. Ignore wording and style; compare meaning.
+Return only JSON.
 
 Example:
 Question: What causes the seasons?
@@ -79,7 +80,7 @@ def semantic_similarity(a: str, b: str) -> float:
 
 def answer_correctness(question: str, answer: str, gold: str, model: str, use_similarity: bool = True):
     user = f"Question: {question}\n\nGround truth: {gold}\n\nAnswer: {answer}"
-    j = call_gemini_json(user, _AC_SYSTEM, CorrectnessJudgement, model=model, max_output_tokens=JUDGE_TOKENS)
+    j = call_vllm_json(user, _AC_SYSTEM, CorrectnessJudgement, max_output_tokens=JUDGE_TOKENS, model=model)
     tp, fp, fn = len(j["tp"]), len(j["fp"]), len(j["fn"])
     if tp + fp + fn == 0:
         return None  # judge không tách được phát biểu nào: bỏ qua mẫu này
@@ -101,12 +102,12 @@ class CoverageJudgement(BaseModel):
 
 _COV_SYSTEM = """List the key facts of the ground-truth answer that are needed to answer the question (at most 15, short and self-contained).
 For each fact, set covered=true only if the response clearly states that fact or an equivalent one; otherwise false.
-Judge only the response against the ground truth. Return JSON."""
+Judge only the response against the ground truth. Return only JSON."""
 
 
 def coverage_score(question: str, gold: str, answer: str, model: str):
     user = f"Question: {question}\n\nGround-truth answer: {gold}\n\nResponse: {answer}"
-    j = call_gemini_json(user, _COV_SYSTEM, CoverageJudgement, model=model, max_output_tokens=JUDGE_TOKENS)
+    j = call_vllm_json(user, _COV_SYSTEM, CoverageJudgement, max_output_tokens=JUDGE_TOKENS, model=model)
     facts = j["facts"]
     return sum(f["covered"] for f in facts) / len(facts) if facts else None
 
@@ -123,13 +124,13 @@ class FaithfulnessJudgement(BaseModel):
 
 _FAITH_SYSTEM = """Extract the distinct factual claims made in the answer (at most 20, short and self-contained).
 For each claim, set supported=true only if it can be inferred from the context passages; otherwise false.
-Use only the context, not outside knowledge. Return JSON."""
+Use only the context, not outside knowledge. Return only JSON."""
 
 
 def faithfulness_score(question: str, answer: str, contexts: list[str], model: str):
     ctx = "\n\n".join(f"[{i}] {c}" for i, c in enumerate(contexts, 1))[:MAX_CONTEXT_CHARS]
     user = f"Question: {question}\n\nContext passages:\n{ctx}\n\nAnswer: {answer}"
-    j = call_gemini_json(user, _FAITH_SYSTEM, FaithfulnessJudgement, model=model, max_output_tokens=JUDGE_TOKENS)
+    j = call_vllm_json(user, _FAITH_SYSTEM, FaithfulnessJudgement, max_output_tokens=JUDGE_TOKENS, model=model)
     claims = j["claims"]
     return sum(c["supported"] for c in claims) / len(claims) if claims else None
 

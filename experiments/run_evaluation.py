@@ -1,14 +1,14 @@
-# Chấm điểm câu trả lời của run_baseline (tách khỏi bước sinh nên chấm lại không tốn lượt sinh).
-#   python -m experiments.run_evaluation artifacts/runs/baseline_vector_medical.jsonl
+# Chấm điểm câu trả lời của run_baseline bằng judge Qwen (vLLM). Tách khỏi bước sinh nên chấm lại không tốn lượt sinh.
+#   python -m experiments.run_evaluation artifacts/runs/qwen_vector_small_medical.jsonl
 #   python -m experiments.run_evaluation <file1.jsonl> <file2.jsonl> --limit 20 --no-sim
 import argparse
 import json
 import sys
 from pathlib import Path
 
-from experiments.metrics_gemini import METRICS_BY_TYPE, evaluate_sample, mean, std
-from hybrid_graphrag.config import LLM_MODEL
-from hybrid_graphrag.generation.llm_client import LLMBlockedError, LLMError
+from experiments.metrics_qwen import METRICS_BY_TYPE, evaluate_sample, mean, std
+from hybrid_graphrag.config import VLLM_MODEL
+from hybrid_graphrag.generation.vllm_client import VLLMOutputError, VLLMServerError, vllm_server_ready
 
 TYPE_ORDER = ["Fact Retrieval", "Complex Reasoning", "Contextual Summarize", "Creative Generation"]
 METRIC_ORDER = ["answer_correctness", "rouge_l", "coverage", "faithfulness"]
@@ -21,7 +21,7 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def contexts_of(rec: dict) -> list[str]:
-    """Văn bản các chunk đã truy xuất, cộng thêm quan hệ từ đồ thị nếu có (chỉ faithfulness cần)."""
+    """Văn bản các chunk đã truy xuất, cộng thêm facts (unit, tóm tắt community) nếu có."""
     from hybrid_graphrag.retrieval.vector_search import get_db
 
     domain = rec.get("domain") or ("novel" if str(rec["source"]).startswith("Novel") else "medical")
@@ -82,15 +82,17 @@ def evaluate_file(path: Path, model: str, use_sim: bool, limit: int | None) -> N
                 else:
                     try:
                         row.update(evaluate_sample(rec, model, use_sim, get_contexts=lambda r=rec: contexts_of(r)))
-                    except LLMBlockedError:
-                        row["judge_blocked"] = True  # judge bị chặn ở câu này: bỏ qua, chạy tiếp
+                    except  (VLLMOutputError) as e:
+                        # judge bị chặn hoặc đầu ra JSON không hợp lệ ở câu này: bỏ qua, chạy tiếp
+                        row["judge_blocked"] = True
+                        print(f"  [bỏ qua] {rec['id']}: {str(e)[:150]}")
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 f.flush()
                 done[rec["id"]] = row
                 if i % 10 == 0 or i == len(todo):
                     print(f"  {i}/{len(todo)}")
-    except LLMError as e:
-        print(f"\n[eval] DỪNG: {e}\n[eval] Kết quả đã lưu, chạy lại cùng lệnh để tiếp tục.")
+    except VLLMServerError as e:
+        print(f"\n[eval] DỪNG (lỗi server): {e}\n[eval] Kết quả đã lưu, chạy lại cùng lệnh để tiếp tục.")
     except KeyboardInterrupt:
         print("\n[eval] Ngắt tay. Kết quả đã lưu, chạy lại để tiếp tục.")
 
@@ -106,10 +108,13 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+", help="file .jsonl do run_baseline tạo ra")
-    ap.add_argument("--judge-model", default=LLM_MODEL, help="giữ cố định giữa các hệ thống để so sánh công bằng")
+    ap.add_argument("--judge-model", default=VLLM_MODEL, help="giữ cố định giữa các hệ thống để so sánh công bằng")
     ap.add_argument("--no-sim", action="store_true", help="answer correctness chỉ dùng F-beta, bỏ phần tương đồng embedding")
     ap.add_argument("--limit", type=int, help="chỉ chấm N câu chưa xong (để thử nhỏ)")
     a = ap.parse_args()
+
+    if not vllm_server_ready():
+        sys.exit("Không thấy server vLLM. Khởi động server trước khi chấm.")
     for f in a.files:
         evaluate_file(Path(f), a.judge_model, not a.no_sim, a.limit)
 

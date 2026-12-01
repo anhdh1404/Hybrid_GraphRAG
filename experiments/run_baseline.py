@@ -1,6 +1,8 @@
 # Sinh câu trả lời cho mẫu phân tầng; ghi JSONL, chạy lại sẽ bỏ qua câu đã làm.
-#   python -m experiments.run_baseline medical --n-per-type 3
-#   python -m experiments.run_baseline novel --n-per-type 3                 (lấy mẫu trên cả 20 cuốn)
+# Câu nào lỗi (đầu ra Qwen không hợp lệ, timeout) sẽ không được ghi, nên chạy lại sẽ thử lại đúng câu đó.
+#   python -m experiments.run_baseline medical --n-per-type 3 --mode graph --tag qwen_graph_small
+#   python -m experiments.run_baseline medical --n-per-type 0 --mode vector --tag qwen_vector
+#   python -m experiments.run_baseline novel --n-per-type 3
 #   python -m experiments.run_baseline novel --sources Novel-25646 Novel-4128 --n-per-type 3
 #   --n-per-type 0 = toàn bộ câu hỏi; --top-k 20 để thử top_k khác (tên file tự thêm hậu tố _k20)
 import argparse
@@ -11,7 +13,7 @@ from collections import defaultdict
 
 from hybrid_graphrag.config import ARTIFACTS_DIR
 from hybrid_graphrag.data.loader import load_questions
-from hybrid_graphrag.generation.llm_client import LLMBlockedError, LLMError
+from hybrid_graphrag.generation.vllm_client import VLLMOutputError
 from hybrid_graphrag.main import RETRIEVERS, answer_question
 
 
@@ -59,29 +61,33 @@ def main() -> None:
     todo = [q for q in sample if q["id"] not in done]
     print(f"[{tag}] mẫu {len(sample)} câu, đã xong {len(sample) - len(todo)}, còn {len(todo)}")
 
+    skipped = 0
     try:
         with open(out_path, "a", encoding="utf-8") as f:
             for i, q in enumerate(todo, 1):
                 src = q["source"] if a.domain == "novel" else None
-                base = {
+                try:
+                    r = answer_question(q["question"], a.domain, src, q["question_type"], a.top_k, mode=a.mode)
+                except VLLMOutputError as e:
+                    # Không ghi bản ghi nào, để lần chạy sau thử lại đúng câu này
+                    skipped += 1
+                    print(f"  [bỏ qua] {q['id']}: {str(e)[:150]}")
+                    continue
+                rec = {
                     "id": q["id"], "domain": a.domain, "source": q["source"],
                     "question_type": q["question_type"], "question": q["question"],
                     "gold_answer": q["answer"], "mode": a.mode,
+                    "answer": r["answer"], "retrieved": [c["chunk_id"] for c in r["chunks"]],
+                    "facts": r["facts"], "top_k": r["top_k"],
                 }
-                try:
-                    r = answer_question(q["question"], a.domain, src, q["question_type"], a.top_k, mode=a.mode)
-                    rec = {**base, "answer": r["answer"], "retrieved": [c["chunk_id"] for c in r["chunks"]],
-                           "facts": r["facts"], "top_k": r["top_k"]}
-                except LLMBlockedError:
-                    rec = {**base, "answer": "", "blocked": True, "retrieved": [], "facts": [], "top_k": a.top_k}
-                    print(f"  [bị chặn] {q['id']}")
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 f.flush()
                 print(f"  {i}/{len(todo)} {q['question_type']}")
-    except LLMError as e:
-        print(f"\n[run] DỪNG: {e}\n[run] Kết quả đã lưu, chạy lại cùng lệnh để tiếp tục.")
+
     except KeyboardInterrupt:
         print("\n[run] Ngắt tay. Kết quả đã lưu, chạy lại để tiếp tục.")
+    if skipped:
+        print(f"[run] {skipped} câu bị bỏ qua, chạy lại cùng lệnh để thử lại.")
     print(f"Đã lưu: {out_path}")
 
 

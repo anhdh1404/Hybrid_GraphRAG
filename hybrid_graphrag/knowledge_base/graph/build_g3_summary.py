@@ -13,14 +13,17 @@ from pathlib import Path
 
 from hybrid_graphrag.config import VLLM_WORKERS, index_dir
 from hybrid_graphrag.data.loader import load_corpus
-from hybrid_graphrag.generation.llm_client import LLMError
 from hybrid_graphrag.generation.vllm_client import (
-    VLLMOutputError, call_vllm_text, get_vllm_usage, vllm_server_ready,
+    VLLMOutputError, VLLMServerError, call_vllm_text, get_vllm_usage, vllm_server_ready,
 )
 from hybrid_graphrag.prompts.summary import build_summary_prompt
 
 MAX_UNITS, MAX_RELS = 30, 60
 MAX_CONSECUTIVE_ERRORS = 20
+
+
+class TooManyErrors(RuntimeError):
+    """Nhiều cụm lỗi liên tiếp: nghi lỗi cấu hình (prompt, model), dừng để kiểm tra."""
 
 
 def load_inputs(base: Path, suffix: str):
@@ -89,7 +92,7 @@ def process(domain: str, source: str | None, a) -> None:
                     consec += 1
                     print(f"  [bỏ qua] cụm {c['community']}: {e}")
                     if consec >= MAX_CONSECUTIVE_ERRORS:
-                        raise LLMError(f"{MAX_CONSECUTIVE_ERRORS} cụm lỗi liên tiếp, nghi lỗi cấu hình")
+                        raise TooManyErrors(f"{MAX_CONSECUTIVE_ERRORS} cụm lỗi liên tiếp")
                     continue
                 consec = 0
                 words += len(text.split())
@@ -97,7 +100,7 @@ def process(domain: str, source: str | None, a) -> None:
                 f.flush()
                 if n % 20 == 0 or n == len(todo):
                     print(f"  {n}/{len(todo)} ({(time.time() - t0) / 60:.1f} phút)")
-        except LLMError as e:
+        except (VLLMServerError, TooManyErrors) as e:
             ex.shutdown(wait=False, cancel_futures=True)
             print(f"\n[g3a] DỪNG: {e}\n[g3a] Kết quả đã lưu, chạy lại cùng lệnh để tiếp tục.")
         except KeyboardInterrupt:
