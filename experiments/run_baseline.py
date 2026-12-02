@@ -1,8 +1,8 @@
-# Sinh câu trả lời cho mẫu phân tầng; ghi JSONL, chạy lại sẽ bỏ qua câu đã làm.
+# Sinh câu trả lời cho mẫu phân tầng, song song theo --workers; ghi JSONL, chạy lại sẽ bỏ qua câu đã làm.
 # Câu nào lỗi (đầu ra Qwen không hợp lệ, timeout) sẽ không được ghi, nên chạy lại sẽ thử lại đúng câu đó.
-#   python -m experiments.run_baseline medical --n-per-type 3 --mode graph --tag qwen_graph_small
-#   python -m experiments.run_baseline medical --n-per-type 0 --mode vector --tag qwen_vector
-#   python -m experiments.run_baseline novel --n-per-type 3
+#   python -m experiments.run_baseline medical --n-per-type 0 --mode vector --top-k 20 --tag qwen_vector --workers 32
+#   python -m experiments.run_baseline medical --n-per-type 0 --mode graph  --top-k 20 --tag qwen_graph  --workers 32
+#   python -m experiments.run_baseline medical --n-per-type 3 --mode graph  --tag qwen_graph_small
 #   python -m experiments.run_baseline novel --sources Novel-25646 Novel-4128 --n-per-type 3
 #   --n-per-type 0 = toàn bộ câu hỏi; --top-k 20 để thử top_k khác (tên file tự thêm hậu tố _k20)
 import argparse
@@ -10,10 +10,11 @@ import json
 import random
 import sys
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from hybrid_graphrag.config import ARTIFACTS_DIR
 from hybrid_graphrag.data.loader import load_questions
-from hybrid_graphrag.generation.vllm_client import VLLMOutputError
+from hybrid_graphrag.generation.vllm_client import VLLMOutputError, VLLMServerError
 from hybrid_graphrag.main import RETRIEVERS, answer_question
 
 
@@ -46,6 +47,7 @@ def main() -> None:
     ap.add_argument("--mode", default="vector", choices=list(RETRIEVERS))
     ap.add_argument("--top-k", type=int, help="ghi đè top_k theo loại câu hỏi")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--workers", type=int, default=32, help="số yêu cầu song song tới vLLM")
     ap.add_argument("--tag", help="tên lượt chạy (mặc định: baseline_<mode>[_k<top_k>])")
     a = ap.parse_args()
 
@@ -59,19 +61,26 @@ def main() -> None:
     sample = stratified(qs, a.n_per_type, a.seed)
     done = read_done(out_path)
     todo = [q for q in sample if q["id"] not in done]
-    print(f"[{tag}] mẫu {len(sample)} câu, đã xong {len(sample) - len(todo)}, còn {len(todo)}")
+    print(f"[{tag}] mẫu {len(sample)} câu, đã xong {len(sample) - len(todo)}, còn {len(todo)}, workers={a.workers}")
+    if not todo:
+        print(f"Đã lưu: {out_path}")
+        return
+
+    def work(q: dict):
+        src = q["source"] if a.domain == "novel" else None
+        return q, answer_question(q["question"], a.domain, src, q["question_type"], a.top_k, mode=a.mode)
 
     skipped = 0
-    try:
-        with open(out_path, "a", encoding="utf-8") as f:
-            for i, q in enumerate(todo, 1):
-                src = q["source"] if a.domain == "novel" else None
+    with open(out_path, "a", encoding="utf-8") as f, ThreadPoolExecutor(max_workers=a.workers) as ex:
+        futs = [ex.submit(work, q) for q in todo]
+        try:
+            for i, fut in enumerate(as_completed(futs), 1):
                 try:
-                    r = answer_question(q["question"], a.domain, src, q["question_type"], a.top_k, mode=a.mode)
+                    q, r = fut.result()
                 except VLLMOutputError as e:
                     # Không ghi bản ghi nào, để lần chạy sau thử lại đúng câu này
                     skipped += 1
-                    print(f"  [bỏ qua] {q['id']}: {str(e)[:150]}")
+                    print(f"  [bỏ qua] {str(e)[:150]}")
                     continue
                 rec = {
                     "id": q["id"], "domain": a.domain, "source": q["source"],
@@ -82,10 +91,12 @@ def main() -> None:
                 }
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 f.flush()
-                print(f"  {i}/{len(todo)} {q['question_type']}")
+                if i % 20 == 0 or i == len(todo):
+                    print(f"  {i}/{len(todo)}")
+        except (VLLMServerError, KeyboardInterrupt) as e:
+            ex.shutdown(wait=False, cancel_futures=True)
+            print(f"\n[run] DỪNG: {e!r}\n[run] Kết quả đã lưu, chạy lại cùng lệnh để tiếp tục.")
 
-    except KeyboardInterrupt:
-        print("\n[run] Ngắt tay. Kết quả đã lưu, chạy lại để tiếp tục.")
     if skipped:
         print(f"[run] {skipped} câu bị bỏ qua, chạy lại cùng lệnh để thử lại.")
     print(f"Đã lưu: {out_path}")
