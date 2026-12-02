@@ -1,8 +1,8 @@
 # Sinh câu trả lời cho mẫu phân tầng, song song theo --workers; ghi JSONL, chạy lại sẽ bỏ qua câu đã làm.
-# Câu nào lỗi (đầu ra Qwen không hợp lệ, timeout) sẽ không được ghi, nên chạy lại sẽ thử lại đúng câu đó.
-#   python -m experiments.run_baseline medical --n-per-type 0 --mode vector --top-k 20 --tag qwen_vector --workers 32
-#   python -m experiments.run_baseline medical --n-per-type 0 --mode graph  --top-k 20 --tag qwen_graph  --workers 32
-#   python -m experiments.run_baseline medical --n-per-type 3 --mode graph  --tag qwen_graph_small
+# Câu nào lỗi sẽ không được ghi, nên chạy lại sẽ thử lại đúng câu đó.
+#   python -m experiments.run_baseline medical --n-per-type 3 --mode vector --top-k 20 --tag qwen_vector_small --workers 8
+#   python -m experiments.run_baseline medical --n-per-type 0 --mode vector --top-k 20 --tag qwen_vector --workers 16
+#   python -m experiments.run_baseline medical --n-per-type 0 --mode graph  --top-k 20 --tag qwen_graph  --workers 16
 #   python -m experiments.run_baseline novel --sources Novel-25646 Novel-4128 --n-per-type 3
 #   --n-per-type 0 = toàn bộ câu hỏi; --top-k 20 để thử top_k khác (tên file tự thêm hậu tố _k20)
 import argparse
@@ -14,7 +14,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from hybrid_graphrag.config import ARTIFACTS_DIR
 from hybrid_graphrag.data.loader import load_questions
-from hybrid_graphrag.generation.vllm_client import VLLMOutputError, VLLMServerError
+from hybrid_graphrag.generation.vllm_client import VLLMServerError
+from hybrid_graphrag.knowledge_base.embeddings import embed_query
 from hybrid_graphrag.main import RETRIEVERS, answer_question
 
 
@@ -47,7 +48,7 @@ def main() -> None:
     ap.add_argument("--mode", default="vector", choices=list(RETRIEVERS))
     ap.add_argument("--top-k", type=int, help="ghi đè top_k theo loại câu hỏi")
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--workers", type=int, default=32, help="số yêu cầu song song tới vLLM")
+    ap.add_argument("--workers", type=int, default=16, help="số yêu cầu song song tới vLLM")
     ap.add_argument("--tag", help="tên lượt chạy (mặc định: baseline_<mode>[_k<top_k>])")
     a = ap.parse_args()
 
@@ -66,6 +67,9 @@ def main() -> None:
         print(f"Đã lưu: {out_path}")
         return
 
+    # Nạp mô hình embedding một lần trước khi mở các luồng
+    embed_query("warmup")
+
     def work(q: dict):
         src = q["source"] if a.domain == "novel" else None
         return q, answer_question(q["question"], a.domain, src, q["question_type"], a.top_k, mode=a.mode)
@@ -77,10 +81,11 @@ def main() -> None:
             for i, fut in enumerate(as_completed(futs), 1):
                 try:
                     q, r = fut.result()
-                except VLLMOutputError as e:
-                    # Không ghi bản ghi nào, để lần chạy sau thử lại đúng câu này
+                except VLLMServerError:
+                    raise  # server chết: dừng hẳn
+                except Exception as e:  # lỗi riêng của câu này (parse, OOM, timeout...): bỏ qua, lần sau thử lại
                     skipped += 1
-                    print(f"  [bỏ qua] {str(e)[:150]}")
+                    print(f"  [bỏ qua] {type(e).__name__}: {str(e)[:150]}")
                     continue
                 rec = {
                     "id": q["id"], "domain": a.domain, "source": q["source"],

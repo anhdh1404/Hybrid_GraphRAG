@@ -1,20 +1,28 @@
-from functools import lru_cache
+import os
+import threading
 
 import numpy as np
 
 from hybrid_graphrag.config import EMBEDDING_DIM, EMBEDDING_MAX_SEQ_LEN, EMBEDDING_MODEL
 
+_model = None
+_model_lock = threading.Lock()
 
-@lru_cache(maxsize=1)
+
 def get_model():
-    import torch
-    from sentence_transformers import SentenceTransformer
+    """Nạp mô hình đúng một lần, an toàn khi nhiều luồng gọi cùng lúc.
+    Mặc định chạy trên CPU vì GPU thường đã bị vLLM giữ. Muốn dùng GPU: đặt EMBED_DEVICE=cuda."""
+    global _model
+    with _model_lock:
+        if _model is None:
+            from sentence_transformers import SentenceTransformer
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"[embed] {EMBEDDING_MODEL} (dim={EMBEDDING_DIM}) on {device}")
-    model = SentenceTransformer(EMBEDDING_MODEL, device=device, truncate_dim=EMBEDDING_DIM)
-    model.max_seq_length = EMBEDDING_MAX_SEQ_LEN
-    return model
+            device = os.environ.get("EMBED_DEVICE", "cpu")
+            print(f"[embed] {EMBEDDING_MODEL} (dim={EMBEDDING_DIM}) on {device}")
+            model = SentenceTransformer(EMBEDDING_MODEL, device=device, truncate_dim=EMBEDDING_DIM)
+            model.max_seq_length = EMBEDDING_MAX_SEQ_LEN
+            _model = model
+    return _model
 
 
 def _encode(texts: list[str], prompt_name: str, batch_size: int | None, show_progress: bool):
@@ -45,6 +53,7 @@ def embed_query(query: str) -> np.ndarray:
     if not isinstance(query, str):
         raise TypeError("query phải là str")
     return _encode([query], "query", None, False)
+
 
 def embed_queries(queries: list[str], show_progress: bool = False) -> np.ndarray:
     """Embed nhiều câu hỏi một lượt (prompt 'query'). Trả về (n, dim) float32."""
