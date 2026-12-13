@@ -7,7 +7,7 @@ import sys
 from hybrid_graphrag.config import RETRIEVAL_BY_TYPE, VLLM_MODEL
 from hybrid_graphrag.generation.vllm_client import call_vllm_text
 from hybrid_graphrag.prompts.rag import build_prompt
-from hybrid_graphrag.retrieval.graph_search import retrieve_graph
+from hybrid_graphrag.retrieval.graph_search import retrieve_graph, retrieve_hybrid
 from hybrid_graphrag.retrieval.vector_search import get_db, vector_search
 
 DEFAULT_CFG = {"top_k": 10, "max_output_tokens": 512}
@@ -17,8 +17,12 @@ def retrieve_vector(question: str, domain: str, source: str | None, top_k: int) 
     return {"chunks": vector_search(get_db(domain, source), question, top_k), "facts": []}
 
 
-# Thêm cách truy xuất mới vào đây, ví dụ "hybrid": retrieve_hybrid (dual_search) khi làm xong.
-RETRIEVERS = {"vector": retrieve_vector, "graph": retrieve_graph}
+# Mỗi mode là một cách truy xuất; run_baseline và cli đều lấy danh sách này.
+RETRIEVERS = {
+    "vector": retrieve_vector,
+    "graph": retrieve_graph,
+    "hybrid": retrieve_hybrid,
+}
 
 
 def answer_question(
