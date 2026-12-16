@@ -1,4 +1,4 @@
-# Xuất danh sách id dev, cùng thứ tự lấy mẫu và lọc với tune_hybrid.
+# Xuất danh sách id dev, cùng thứ tự lấy mẫu và lọc với tune_hybrid. Khử trùng id.
 #   python -m experiments.export_dev_ids --dev-sources Novel-25646 Novel-4128 --n-dev 100 --seed 1
 import argparse
 import json
@@ -16,6 +16,15 @@ ap.add_argument("--out", default="experiments/dev_ids.json")
 a = ap.parse_args()
 
 qs = [q for q in load_questions("novel") if q["source"] in set(a.dev_sources)]
+print(f"số câu sau khi lọc source: {len(qs)}, id duy nhất: {len({q['id'] for q in qs})}")
+
+seen, uniq = set(), []
+for q in qs:
+    if q["id"] not in seen:
+        seen.add(q["id"])
+        uniq.append(q)
+qs = uniq
+
 rng = random.Random(a.seed)
 dev = rng.sample(sorted(qs, key=lambda q: q["id"]), min(a.n_dev, len(qs)))
 

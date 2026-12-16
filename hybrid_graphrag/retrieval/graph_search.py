@@ -79,7 +79,7 @@ def _facts(g, pr: dict) -> list[str]:
     return [g.nodes[n]["text"] for n in units] + [f"[Chủ đề] {g.nodes[n]['description']}" for n in comms]
 
 
-def retrieve_graph(question: str, domain: str, source: str | None, top_k: int) -> dict:
+def retrieve_graph(question: str, domain: str, source: str | None, top_k: int, **_) -> dict:
     g, pg, ids, emb, chunk_nodes, _ = load_g3(domain, source)
     pr = _ppr(_query_vec(question), g, pg, ids, emb)
     db = get_db(domain, source)
