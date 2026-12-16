@@ -3,7 +3,7 @@
 #   python -m experiments.run_baseline medical --n-per-type 3 --mode vector --top-k 20 --tag qwen_vector_small --workers 8
 #   python -m experiments.run_baseline medical --n-per-type 0 --mode vector --top-k 20 --tag qwen_vector --workers 16
 #   python -m experiments.run_baseline medical --n-per-type 0 --mode graph  --top-k 20 --tag qwen_graph  --workers 16
-#   python -m experiments.run_baseline novel --sources Novel-25646 Novel-4128 --n-per-type 3
+#   python -m experiments.run_baseline novel --mode hybrid --alpha 0.5 --dev-ids experiments/dev_ids.json --n-per-type 0 --tag dev_a05 --workers 16
 #   --n-per-type 0 = toàn bộ câu hỏi; --top-k 20 để thử top_k khác (tên file tự thêm hậu tố _k20)
 import argparse
 import json
@@ -44,8 +44,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("domain", choices=["medical", "novel"])
     ap.add_argument("--sources", nargs="*", help="novel: chỉ lấy các cuốn này (mặc định: cả 20)")
+    ap.add_argument("--dev-ids", help="file json chứa danh sách id câu hỏi cần chạy (ví dụ experiments/dev_ids.json)")
     ap.add_argument("--n-per-type", type=int, default=20)
     ap.add_argument("--mode", default="vector", choices=list(RETRIEVERS))
+    ap.add_argument("--alpha", type=float, default=None, help="trọng số PPR cho mode hybrid (mặc định: ALPHA_HYBRID)")
     ap.add_argument("--top-k", type=int, help="ghi đè top_k theo loại câu hỏi")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--workers", type=int, default=16, help="số yêu cầu song song tới vLLM")
@@ -59,6 +61,11 @@ def main() -> None:
     qs = load_questions(a.domain)
     if a.sources:
         qs = [q for q in qs if q["source"] in set(a.sources)]
+    if a.dev_ids:
+        with open(a.dev_ids, encoding="utf-8") as f:
+            keep = set(json.load(f))
+        qs = [q for q in qs if q["id"] in keep]
+        print(f"lọc theo {a.dev_ids}: còn {len(qs)} câu")
     sample = stratified(qs, a.n_per_type, a.seed)
     done = read_done(out_path)
     todo = [q for q in sample if q["id"] not in done]
@@ -72,7 +79,8 @@ def main() -> None:
 
     def work(q: dict):
         src = q["source"] if a.domain == "novel" else None
-        return q, answer_question(q["question"], a.domain, src, q["question_type"], a.top_k, mode=a.mode)
+        return q, answer_question(q["question"], a.domain, src, q["question_type"], a.top_k,
+                                  mode=a.mode, alpha=a.alpha)
 
     skipped = 0
     with open(out_path, "a", encoding="utf-8") as f, ThreadPoolExecutor(max_workers=a.workers) as ex:
@@ -83,14 +91,14 @@ def main() -> None:
                     q, r = fut.result()
                 except VLLMServerError:
                     raise  # server chết: dừng hẳn
-                except Exception as e:  # lỗi riêng của câu này (parse, OOM, timeout...): bỏ qua, lần sau thử lại
+                except Exception as e:  # lỗi riêng của câu này: bỏ qua, lần sau thử lại
                     skipped += 1
                     print(f"  [bỏ qua] {type(e).__name__}: {str(e)[:150]}")
                     continue
                 rec = {
                     "id": q["id"], "domain": a.domain, "source": q["source"],
                     "question_type": q["question_type"], "question": q["question"],
-                    "gold_answer": q["answer"], "mode": a.mode,
+                    "gold_answer": q["answer"], "mode": a.mode, "alpha": a.alpha,
                     "answer": r["answer"], "retrieved": [c["chunk_id"] for c in r["chunks"]],
                     "facts": r["facts"], "top_k": r["top_k"],
                 }

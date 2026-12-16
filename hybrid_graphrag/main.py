@@ -13,11 +13,12 @@ from hybrid_graphrag.retrieval.vector_search import get_db, vector_search
 DEFAULT_CFG = {"top_k": 10, "max_output_tokens": 512}
 
 
-def retrieve_vector(question: str, domain: str, source: str | None, top_k: int) -> dict:
+def retrieve_vector(question: str, domain: str, source: str | None, top_k: int, **_) -> dict:
     return {"chunks": vector_search(get_db(domain, source), question, top_k), "facts": []}
 
 
 # Mỗi mode là một cách truy xuất; run_baseline và cli đều lấy danh sách này.
+# Mọi hàm nhận (question, domain, source, top_k, **kwargs); kwargs có thể bỏ qua nếu không dùng.
 RETRIEVERS = {
     "vector": retrieve_vector,
     "graph": retrieve_graph,
@@ -33,12 +34,13 @@ def answer_question(
     top_k: int | None = None,
     model: str | None = None,
     mode: str = "vector",
+    alpha: float | None = None,
 ) -> dict:
     if mode not in RETRIEVERS:
         raise ValueError(f"mode '{mode}' chưa có; các mode hiện có: {list(RETRIEVERS)}")
     cfg = RETRIEVAL_BY_TYPE.get(question_type, DEFAULT_CFG)
     k = top_k or cfg["top_k"]
-    ret = RETRIEVERS[mode](question, domain, source, k)
+    ret = RETRIEVERS[mode](question, domain, source, k, alpha=alpha)
     system, user = build_prompt(question, ret["chunks"], question_type, facts=ret.get("facts") or None)
     answer = call_vllm_text(user, system, max_output_tokens=cfg["max_output_tokens"], model=model or VLLM_MODEL)
     return {"answer": answer, "chunks": ret["chunks"], "facts": ret.get("facts", []), "top_k": k, "mode": mode}
@@ -53,13 +55,14 @@ def cli() -> None:
     ap.add_argument("--type", dest="qtype", choices=list(RETRIEVAL_BY_TYPE))
     ap.add_argument("--top-k", type=int)
     ap.add_argument("--mode", default="vector", choices=list(RETRIEVERS))
+    ap.add_argument("--alpha", type=float, default=None, help="trọng số PPR cho mode hybrid")
     a = ap.parse_args()
     if a.domain == "novel" and not a.source:
         ap.error("novel cần --source")
     source = a.source if a.domain == "novel" else None
 
     def ask(q: str) -> None:
-        r = answer_question(q, a.domain, source, a.qtype, a.top_k, mode=a.mode)
+        r = answer_question(q, a.domain, source, a.qtype, a.top_k, mode=a.mode, alpha=a.alpha)
         print(f"\nAnswer: {r['answer']}\n\nTop chunks (k={r['top_k']}, mode={r['mode']}):")
         for c in r["chunks"][:5]:
             score = c.get("vector_score", c.get("score", 0.0))
