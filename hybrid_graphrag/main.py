@@ -7,7 +7,7 @@ import sys
 from hybrid_graphrag.config import RETRIEVAL_BY_TYPE, VLLM_MODEL
 from hybrid_graphrag.generation.vllm_client import call_vllm_text
 from hybrid_graphrag.prompts.rag import build_prompt
-from hybrid_graphrag.retrieval.graph_search import retrieve_graph, retrieve_hybrid
+from hybrid_graphrag.retrieval.graph_search import retrieve_graph, retrieve_hybrid, retrieve_hybrid_mmr
 from hybrid_graphrag.retrieval.vector_search import get_db, vector_search
 
 DEFAULT_CFG = {"top_k": 10, "max_output_tokens": 512}
@@ -23,6 +23,7 @@ RETRIEVERS = {
     "vector": retrieve_vector,
     "graph": retrieve_graph,
     "hybrid": retrieve_hybrid,
+    "hybrid_mmr": retrieve_hybrid_mmr,
 }
 
 
@@ -35,12 +36,13 @@ def answer_question(
     model: str | None = None,
     mode: str = "vector",
     alpha: float | None = None,
+    mmr_lambda: float | None = None,
 ) -> dict:
     if mode not in RETRIEVERS:
         raise ValueError(f"mode '{mode}' chưa có; các mode hiện có: {list(RETRIEVERS)}")
     cfg = RETRIEVAL_BY_TYPE.get(question_type, DEFAULT_CFG)
     k = top_k or cfg["top_k"]
-    ret = RETRIEVERS[mode](question, domain, source, k, alpha=alpha)
+    ret = RETRIEVERS[mode](question, domain, source, k, alpha=alpha, mmr_lambda=mmr_lambda)
     system, user = build_prompt(question, ret["chunks"], question_type, facts=ret.get("facts") or None)
     answer = call_vllm_text(user, system, max_output_tokens=cfg["max_output_tokens"], model=model or VLLM_MODEL)
     return {"answer": answer, "chunks": ret["chunks"], "facts": ret.get("facts", []), "top_k": k, "mode": mode}
@@ -56,13 +58,15 @@ def cli() -> None:
     ap.add_argument("--top-k", type=int)
     ap.add_argument("--mode", default="vector", choices=list(RETRIEVERS))
     ap.add_argument("--alpha", type=float, default=None, help="trọng số PPR cho mode hybrid")
+    ap.add_argument("--mmr-lambda", type=float, default=None, help="λ của MMR cho mode hybrid_mmr")
     a = ap.parse_args()
     if a.domain == "novel" and not a.source:
         ap.error("novel cần --source")
     source = a.source if a.domain == "novel" else None
 
     def ask(q: str) -> None:
-        r = answer_question(q, a.domain, source, a.qtype, a.top_k, mode=a.mode, alpha=a.alpha)
+        r = answer_question(q, a.domain, source, a.qtype, a.top_k, mode=a.mode,
+                            alpha=a.alpha, mmr_lambda=a.mmr_lambda)
         print(f"\nAnswer: {r['answer']}\n\nTop chunks (k={r['top_k']}, mode={r['mode']}):")
         for c in r["chunks"][:5]:
             score = c.get("vector_score", c.get("score", 0.0))
