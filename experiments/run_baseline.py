@@ -1,10 +1,7 @@
 # Sinh câu trả lời cho mẫu phân tầng, song song theo --workers; ghi JSONL, chạy lại sẽ bỏ qua câu đã làm.
 # Câu nào lỗi sẽ không được ghi, nên chạy lại sẽ thử lại đúng câu đó.
-#   python -m experiments.run_baseline medical --n-per-type 3 --mode vector --top-k 20 --tag qwen_vector_small --workers 8
 #   python -m experiments.run_baseline medical --n-per-type 0 --mode vector --top-k 20 --tag qwen_vector --workers 16
-#   python -m experiments.run_baseline medical --n-per-type 0 --mode graph  --top-k 20 --tag qwen_graph  --workers 16
-#   python -m experiments.run_baseline novel --mode hybrid --alpha 0.5 --dev-ids experiments/dev_ids.json --n-per-type 0 --tag dev_a05 --workers 16
-#   python -m experiments.run_baseline novel --mode hybrid_mmr --alpha 0.5 --mmr-lambda 0.7 --dev-ids experiments/dev_ids.json --n-per-type 0 --tag dev_mmr7 --workers 16
+#   python -m experiments.run_baseline novel --mode hybrid_rerank --alpha 0.5 --rerank-mix 1.0 --top-k 20 --dev-ids experiments/dev_ids.json --n-per-type 0 --tag dev_rr10_k20 --workers 8
 #   --n-per-type 0 = toàn bộ câu hỏi; --top-k 20 để thử top_k khác (tên file tự thêm hậu tố _k20)
 import argparse
 import json
@@ -49,8 +46,8 @@ def main() -> None:
     ap.add_argument("--n-per-type", type=int, default=20)
     ap.add_argument("--mode", default="vector", choices=list(RETRIEVERS))
     ap.add_argument("--alpha", type=float, default=None, help="trọng số PPR cho mode hybrid (mặc định: ALPHA_HYBRID)")
-    ap.add_argument("--mmr-lambda", type=float, default=None,
-                    help="λ của MMR cho mode hybrid_mmr (mặc định: MMR_LAMBDA)")
+    ap.add_argument("--mmr-lambda", type=float, default=None, help="λ của MMR cho mode hybrid_mmr")
+    ap.add_argument("--rerank-mix", type=float, default=None, help="trọng số cross-encoder cho mode hybrid_rerank")
     ap.add_argument("--top-k", type=int, help="ghi đè top_k theo loại câu hỏi")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--workers", type=int, default=16, help="số yêu cầu song song tới vLLM")
@@ -83,7 +80,8 @@ def main() -> None:
     def work(q: dict):
         src = q["source"] if a.domain == "novel" else None
         return q, answer_question(q["question"], a.domain, src, q["question_type"], a.top_k,
-                                  mode=a.mode, alpha=a.alpha, mmr_lambda=a.mmr_lambda)
+                                  mode=a.mode, alpha=a.alpha, mmr_lambda=a.mmr_lambda,
+                                  rerank_mix=a.rerank_mix)
 
     skipped = 0
     with open(out_path, "a", encoding="utf-8") as f, ThreadPoolExecutor(max_workers=a.workers) as ex:
@@ -102,7 +100,7 @@ def main() -> None:
                     "id": q["id"], "domain": a.domain, "source": q["source"],
                     "question_type": q["question_type"], "question": q["question"],
                     "gold_answer": q["answer"], "mode": a.mode,
-                    "alpha": a.alpha, "mmr_lambda": a.mmr_lambda,
+                    "alpha": a.alpha, "mmr_lambda": a.mmr_lambda, "rerank_mix": a.rerank_mix,
                     "answer": r["answer"], "retrieved": [c["chunk_id"] for c in r["chunks"]],
                     "facts": r["facts"], "top_k": r["top_k"],
                 }

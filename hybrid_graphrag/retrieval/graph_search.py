@@ -1,7 +1,8 @@
-# Truy xuất graph, hybrid và hybrid + MMR.
+# Truy xuất graph, hybrid, hybrid + MMR và hybrid + rerank.
 # Graph: PPR trên G3, điểm chunk = PPR mass tới chunk.
-# Hybrid: lấy pool chunk ứng viên theo vector, trộn điểm vector với điểm PPR (min-max hoặc RRF).
+# Hybrid: pool chunk ứng viên theo vector, trộn điểm vector với điểm PPR (min-max hoặc RRF).
 # Hybrid MMR: như hybrid, rồi chọn lại top_k bằng MMR để giảm chunk trùng ý.
+# Hybrid rerank: như hybrid, rồi chấm lại pool bằng cross-encoder và trộn với điểm hybrid.
 import glob
 import json
 import math
@@ -12,6 +13,7 @@ import networkx as nx
 import numpy as np
 
 from hybrid_graphrag.config import index_dir
+from hybrid_graphrag.knowledge_base.cross_encoder import rerank_scores
 from hybrid_graphrag.knowledge_base.embeddings import embed_query
 from hybrid_graphrag.retrieval.vector_search import get_db
 
@@ -26,6 +28,8 @@ ALPHA_HYBRID = 0.5      # trọng số PPR trong điểm trộn; (1 - ALPHA_HYBR
 FUSION = "minmax"       # "minmax" hoặc "rrf"
 RRF_K = 60
 MMR_LAMBDA = 0.7        # λ của MMR: 1 = chỉ liên quan, 0 = chỉ đa dạng
+RERANK_POOL = 50        # số ứng viên đưa vào cross-encoder
+RERANK_MIX = 1.0        # 1.0 = chỉ điểm cross-encoder; 0.0 = chỉ điểm hybrid
 
 
 @lru_cache(maxsize=24)
@@ -124,7 +128,7 @@ def retrieve_graph(question: str, domain: str, source: str | None, top_k: int, *
 
 def _hybrid_candidates(question: str, domain: str, source: str | None, top_k: int,
                        alpha: float | None, pool: int | None, fusion: str | None):
-    """Dùng chung cho hybrid và hybrid_mmr: trả về pool ứng viên, điểm trộn và các thông tin kèm theo."""
+    """Dùng chung cho hybrid, hybrid_mmr và hybrid_rerank: trả về pool ứng viên và điểm trộn."""
     alpha = ALPHA_HYBRID if alpha is None else alpha
     pool = HYBRID_POOL if pool is None else pool
     fusion = FUSION if fusion is None else fusion
@@ -185,4 +189,28 @@ def retrieve_hybrid_mmr(
     cvecs = db.get_embeddings([c["chunk_id"] for c in cands]).astype("float32")
     order = mmr_select(score, cvecs, top_k, lam)
     chunks = [{**cands[i], "ppr_score": float(ppr[i]), "score": float(score[i])} for i in order]
+    return {"chunks": chunks, "facts": _facts(g, pr)}
+
+
+def retrieve_hybrid_rerank(
+    question: str,
+    domain: str,
+    source: str | None,
+    top_k: int,
+    alpha: float | None = None,
+    rerank_mix: float | None = None,
+    pool: int | None = None,
+    **_,
+) -> dict:
+    """Hybrid lấy pool → cross-encoder chấm lại → trộn với điểm hybrid → top_k.
+    rerank_mix = 1.0 chỉ dùng cross-encoder; 0.0 cho đúng thứ hạng hybrid."""
+    mix = RERANK_MIX if rerank_mix is None else rerank_mix
+    pool = RERANK_POOL if pool is None else pool
+    g, pr, _, cands, ppr, score = _hybrid_candidates(question, domain, source, top_k, alpha, pool, None)
+    texts = [c.get("text") or c.get("content") or "" for c in cands]
+    ce = rerank_scores(question, texts).astype("float64")
+    fin = mix * _minmax(ce) + (1 - mix) * _minmax(score)
+    order = np.argsort(-fin, kind="stable")[:top_k]
+    chunks = [{**cands[i], "ppr_score": float(ppr[i]), "score": float(fin[i]),
+               "rerank_score": float(ce[i])} for i in order]
     return {"chunks": chunks, "facts": _facts(g, pr)}
